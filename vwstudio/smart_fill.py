@@ -28,6 +28,26 @@ def _safe_source_valid(valid: np.ndarray) -> np.ndarray:
     return cv2.erode(valid.astype(np.uint8), _disk(2)) > 0
 
 
+
+def _residual_is_consistent(current: np.ndarray, candidate: np.ndarray,
+                            check: np.ndarray, mean_limit: float) -> bool:
+    """Reject broad mismatch and compact local changes in the validation ring."""
+    if int(check.sum()) < 1:
+        return False
+    diff = current[check].astype(np.float32) - candidate[check].astype(np.float32)
+    brightness = np.median(diff, axis=0)
+    if float(np.abs(diff - brightness).mean()) > mean_limit:
+        return False
+
+    # A small moving object can be diluted by the average over the whole ring.
+    residual = np.mean(np.abs(current.astype(np.float32) -
+                              candidate.astype(np.float32) -
+                              brightness), axis=2)
+    changed = ((residual > 18.0) & check).astype(np.uint8)
+    count, _, stats, _ = cv2.connectedComponentsWithStats(changed, connectivity=8)
+    return not any(stats[i, cv2.CC_STAT_AREA] >= 9 for i in range(1, count))
+
+
 def _harmonize(out: np.ndarray, patch: np.ndarray, take: np.ndarray, known: np.ndarray) -> np.ndarray:
     """Shift `patch` brightness smoothly so it meets the trusted pixels around `take` without a seam.
 
@@ -201,9 +221,8 @@ class _Track:
                 continue
             warped = cv2.warpAffine(self.crops[j], M[:2], (w, h), flags=cv2.INTER_LINEAR,
                                     borderMode=cv2.BORDER_REPLICATE)
-            diff = roi[check].astype(np.float32) - warped[check].astype(np.float32)
-            # How well the scenery lines up once overall brightness differences are ignored.
-            if np.abs(diff - np.median(diff, axis=0)).mean() > MAX_RESIDUAL:
+            # Reject both broad misalignment and compact moving objects in the ring.
+            if not _residual_is_consistent(roi, warped, check, MAX_RESIDUAL):
                 continue
             candidates.append((cover, -abs(j - idx), warped, valid))
         # Fewest, biggest pieces first: every extra source frame adds a seam.
@@ -234,8 +253,7 @@ class _Track:
                 if check.sum() < 60:
                     key = None
                 else:
-                    diff = roi[check].astype(np.float32) - warped[check].astype(np.float32)
-                    if np.abs(diff - np.median(diff, axis=0)).mean() > MAX_RESIDUAL * 1.3:
+                    if not _residual_is_consistent(roi, warped, check, MAX_RESIDUAL * 1.3):
                         key = None   # scenery changed (something moved through): regenerate
                     elif take.any():
                         out[take] = _harmonize(out, warped, take, known)[take]
