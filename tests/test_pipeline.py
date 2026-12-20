@@ -505,3 +505,17 @@ def test_smart_generated_cache_marks_other_active_masks_invalid_as_sources():
     assert not source_valid[blocked_roi & ~own_roi].any()  # neighbouring logo remains unsafe
     assert source_valid[0, 0]
 
+
+def test_smart_source_validity_erodes_blocked_edges_for_linear_warp():
+    from vwstudio.smart_fill import _safe_source_valid
+
+    valid = np.ones((30, 30), dtype=bool)
+    valid[10:20, 10:20] = False
+
+    safe = _safe_source_valid(valid)
+
+    # A two-pixel guard band prevents bilinear interpolation from sampling
+    # across the boundary into a neighbouring blocked logo.
+    assert not safe[8:22, 8:22].any()
+    assert safe[5, 5]
+
