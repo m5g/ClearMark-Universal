@@ -474,3 +474,32 @@ def test_smart_track_never_uses_its_own_logo_as_source_outside_active_interval()
     assert np.array_equal(source_blocked, own)
     assert source_blocked.any()
     assert not source_blocked[0, 0]
+
+
+def test_smart_generated_cache_marks_other_active_masks_invalid_as_sources():
+    from vwstudio.smart_fill import _Track
+
+    class MarkerInpainter:
+        def inpaint(self, image, mask):
+            out = image.copy()
+            out[mask > 0] = (0, 255, 0)
+            return out
+
+    region = LogoRegion(40, 40, 30, 30)
+    track = _Track(region, W, H, expand=0)
+    frame = np.full((H, W, 3), 80, np.uint8)
+    track.push(0, frame)
+    shared = np.zeros((H, W), np.uint8)
+    shared[45:65, 80:100] = 255
+    track.set_blocked(0, shared)
+
+    track.clean(0, frame.copy(), 0.0, MarkerInpainter())
+
+    x0, y0, x1, y1 = track.p["box"]
+    blocked_roi = shared[y0:y1, x0:x1] > 0
+    source_valid = track.key[3]
+
+    assert source_valid.shape == blocked_roi.shape
+    assert not source_valid[blocked_roi].any()
+    assert source_valid[0, 0]
+
