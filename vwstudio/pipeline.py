@@ -47,7 +47,7 @@ class Processor:
         if self.smart:
             idx = int(round(t * self.info.fps))
             cleaned = clean_frame_at(self.info.path, self.regions, self.expand, idx, self.info.fps,
-                                     self.info.frame_count, self.inpainter)
+                                     self.info.frame_count, self.inpainter, window=LOOKAHEAD)
             if cleaned is not None:
                 frame = cleaned
         elif self.remover:
