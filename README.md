@@ -115,6 +115,12 @@ The CLI uses the watermark, thumbnail and export settings last saved in the app 
 # Auto-detect and remove logos, add a text watermark
 python cli.py clip.mp4 --auto --text "@yourchannel"
 
+# H.265/HEVC, constant QP, Main10 profile
+python cli.py clip.mp4 --codec x265 --rate-control CQP --qp 22 --profile main10 --level 5.1
+
+# H.264, average bitrate target of 8 Mb/s
+python cli.py clip.mp4 --codec x264 --rate-control ABR --bitrate-kbps 8000 --profile high --level 4.1
+
 # Batch a folder into an output folder, with thumbnails embedded as cover art
 python cli.py "D:\videos\*.mp4" --auto -o D:\out --thumbnail auto --title "Watch this!" --cover
 
