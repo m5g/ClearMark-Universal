@@ -38,7 +38,7 @@ class AppSettings:
     removal_expand: int = 3
     auto_shape: bool = True
     saved_regions: dict = field(default_factory=dict)   # "WxH" -> [LogoRegion.to_dict()]
-    version: int = 2
+    version: int = 3
 
 
 def _merge(cls, data: dict):
@@ -56,7 +56,7 @@ def load_settings(path: str = SETTINGS_PATH) -> AppSettings:
     if data.get("version", 1) < 2 and method == "inpaint":
         method = "smart"   # "inpaint" was only the old default; move everyone to the better method once
     export_data = dict(data.get("export") or {})
-    # Migrate the former named quality (CRF) choice to the equivalent CQP value.
+    # Migrate the former named CRF quality to a sensible starting CQP value.
     if "qp" not in export_data and "quality" in export_data:
         export_data["qp"] = QUALITY.get(export_data.get("quality"), 19)
     try:
