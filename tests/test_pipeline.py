@@ -294,6 +294,40 @@ def test_smart_remover_cleans_overlapping_mask_pixels_only_once():
     assert np.all(result[20:50, 65:80] == 80)
 
 
+
+def test_smart_remover_overlapping_masks_respect_each_time_range():
+    from vwstudio.smart_fill import SmartRemover
+
+    class RecordingInpainter:
+        def __init__(self):
+            self.masks = []
+
+        def inpaint(self, image, mask):
+            self.masks.append(mask.copy())
+            out = image.copy()
+            out[mask > 0] = (0, 255, 0)
+            return out
+
+    # Both masks are active at t=1. At t=2 only the second one remains active.
+    first = LogoRegion(20, 20, 30, 30, start=0.0, end=1.0)
+    second = LogoRegion(35, 20, 30, 30, start=1.0, end=2.0)
+    inpainter = RecordingInpainter()
+    remover = SmartRemover([first, second], 0, W, H, 1.0, inpainter)
+    frames = [np.full((H, W, 3), 80, np.uint8) for _ in range(3)]
+    for i, frame in enumerate(frames):
+        remover.push(i, frame)
+
+    at_overlap = remover.clean(1, frames[1].copy())
+    assert np.all(at_overlap[20:50, 20:65] == (0, 255, 0))
+    assert len(inpainter.masks) == 2
+    assert sum(np.count_nonzero(mask) for mask in inpainter.masks) == 30 * 45
+
+    at_second_only = remover.clean(2, frames[2].copy())
+    assert np.all(at_second_only[20:50, 20:35] == 80)
+    assert np.all(at_second_only[20:50, 35:65] == (0, 255, 0))
+    assert sum(np.count_nonzero(mask) for mask in inpainter.masks[2:]) == 30 * 30
+
+
 def test_logo_remover_inpaints_overlapping_masks_as_one_union(monkeypatch):
     from vwstudio.logo_removal import LogoRemover
 
