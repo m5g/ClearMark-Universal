@@ -20,7 +20,7 @@ try:
     from vwstudio.logo_removal import METHODS, LogoRegion, detect_logos, refine_region
     from vwstudio.media import Cancelled, FrameReader, VideoInfo, find_ffmpeg, probe, sample_frames
     from vwstudio.pipeline import Processor, export_video, render_thumbnail
-    from vwstudio.settings import QUALITY, load_settings, save_settings
+    from vwstudio.settings import load_settings, save_settings
     from vwstudio.thumbnail import SIZES, ThumbnailSettings, best_frame_time
     from vwstudio.watermark import POSITIONS, WatermarkSettings, list_fonts
     IMPORT_ERROR = None
@@ -1130,7 +1130,9 @@ class App(tk.Tk):
                           else f"{self.ex_vars['bitrate_kbps'].get()} kb/s")
             except tk.TclError:
                 target = "enter encoding target"
-            lines.append(f"- Encode with {codec} · {mode} ({target}) · {self.ex_vars['preset'].get()} preset")
+            lines.append(f"- Encode with {codec} · {mode} ({target}) · "
+                         f"{self.ex_vars['profile'].get()} profile / {self.ex_vars['level'].get()} level · "
+                         f"{self.ex_vars['preset'].get()} preset")
         if self.regions:
             how = {"smart": "real background + AI fill", "inpaint": "fast fill", "blur": "blur"}[self._method_key()]
             lines.append(f"- Remove {len(self.regions)} logo area(s) ({how})")
