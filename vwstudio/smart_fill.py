@@ -247,7 +247,7 @@ class _Track:
             out = inpainter.inpaint(out, need.astype(np.uint8) * 255)
             # The carried patch may contain untouched neighbouring logos. Only pixels
             # outside the shared blocked mask are safe to reuse as temporal sources.
-            self.key = (idx, out.copy(), _I3, ~blocked.copy())
+            self.key = (idx, out.copy(), _I3, (~blocked | hole).copy())
         elif key is None:
             self.key = None
 
