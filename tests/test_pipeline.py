@@ -224,7 +224,7 @@ def test_x265_abr_main10_export_command(monkeypatch, tmp_path):
     assert cmd[cmd.index("-b:v:0") + 1] == "6000k"
     assert cmd[cmd.index("-profile:v:0") + 1] == "main10"
     assert cmd[cmd.index("-level:v:0") + 1] == "5.1"
-    assert cmd[cmd.index("-pix_fmt") + 1] == "yuv420p10le"
+    assert cmd[cmd.index("-pix_fmt:v:0") + 1] == "yuv420p10le"
     assert cmd[cmd.index("-tag:v:0") + 1] == "hvc1"
     writer._log.close()
 
