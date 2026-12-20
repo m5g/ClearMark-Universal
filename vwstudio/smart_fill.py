@@ -95,6 +95,10 @@ class _Track:
         """Discard generated background so it cannot leak across inactive intervals."""
         self.key = None
 
+    def _source_blocked(self, idx: int) -> np.ndarray:
+        """Exclude shared active logos and this track's own logo from source frames."""
+        return self.blocked.get(idx, self.holes[idx]) | self.holes[idx]
+
     def prune(self, before: int):
         for d in (self.crops, self.grays, self.holes, self.blocked):
             for k in [k for k in d if k < before]:
@@ -183,10 +187,7 @@ class _Track:
             M = mats.get(j)
             if M is None or np.hypot(*(M @ centre - centre)[:2]) < 1.0:
                 continue   # cut in between, or the scenery hasn't moved enough to reveal anything
-            # The current track's own logo must never become a background source,
-            # even when its time interval is inactive in frame j. Otherwise a logo
-            # present outside the selected removal interval can be copied back in.
-            source_blocked = self.blocked.get(j, self.holes[j]) | self.holes[j]
+            source_blocked = self._source_blocked(j)
             valid = cv2.warpAffine((~source_blocked).astype(np.uint8), M[:2], (w, h),
                                    flags=cv2.INTER_NEAREST) > 0
             cover = int((hole & valid).sum())
