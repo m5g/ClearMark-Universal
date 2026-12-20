@@ -365,13 +365,45 @@ class App(tk.Tk):
         ttk.Entry(row, textvariable=self.out_var).pack(side="left", fill="x", expand=True)
         ttk.Button(row, text="...", width=3, command=self._browse_output).pack(side="left", padx=(4, 0))
 
-        self.ex_vars = {"quality": tk.StringVar(), "preset": tk.StringVar(), "keep_audio": tk.BooleanVar(),
-                        "embed_cover": tk.BooleanVar(), "save_thumbnail": tk.BooleanVar()}
+        self.ex_vars = {
+            "codec": tk.StringVar(), "rate_control": tk.StringVar(),
+            "qp": tk.IntVar(), "bitrate_kbps": tk.IntVar(),
+            "profile": tk.StringVar(), "level": tk.StringVar(),
+            "preset": tk.StringVar(), "keep_audio": tk.BooleanVar(),
+            "embed_cover": tk.BooleanVar(), "save_thumbnail": tk.BooleanVar(),
+        }
         v = self.ex_vars
-        self._combo_row(f, "Quality", v["quality"], list(QUALITY))
-        self._combo_row(f, "Encoding", v["preset"], ["veryfast", "fast", "medium", "slow"])
-        ttk.Label(f, text="Slower encoding = smaller file at the same quality.",
+        _, self.codec_combo = self._combo_row(f, "Codec", v["codec"], ["x264", "x265"])
+        self.codec_combo.bind("<<ComboboxSelected>>", lambda _e: self._update_encoder_options())
+        ttk.Label(f, text="x264 = H.264  ·  x265 = H.265 / HEVC",
                   style="Hint.TLabel").pack(anchor="w")
+        _, self.rate_control_combo = self._combo_row(f, "Rate control", v["rate_control"], ["CQP", "ABR"])
+        self.rate_control_combo.bind("<<ComboboxSelected>>", lambda _e: self._update_encoder_options())
+
+        row = ttk.Frame(f)
+        row.pack(fill="x", pady=2)
+        ttk.Label(row, text="CQP value", width=15).pack(side="left")
+        self.qp_spin = ttk.Spinbox(row, from_=0, to=51, textvariable=v["qp"], width=8)
+        self.qp_spin.pack(side="left", padx=4)
+        ttk.Label(row, text="0–51 (lower = higher quality)", style="Hint.TLabel").pack(side="left")
+
+        row = ttk.Frame(f)
+        row.pack(fill="x", pady=2)
+        ttk.Label(row, text="ABR bitrate", width=15).pack(side="left")
+        self.bitrate_spin = ttk.Spinbox(row, from_=100, to=100000, increment=100,
+                                        textvariable=v["bitrate_kbps"], width=10)
+        self.bitrate_spin.pack(side="left", padx=4)
+        ttk.Label(row, text="kb/s", style="Hint.TLabel").pack(side="left")
+
+        _, self.profile_combo = self._combo_row(f, "Profile", v["profile"], ["auto"])
+        _, self.level_combo = self._combo_row(
+            f, "Level", v["level"], ["auto", "3.0", "3.1", "4.0", "4.1", "5.0", "5.1", "5.2", "6.0", "6.1", "6.2"])
+        self._combo_row(f, "Preset", v["preset"], ["ultrafast", "veryfast", "fast", "medium", "slow"])
+        ttk.Label(f, text="Slower preset = smaller file at the same rate-control target.",
+                  style="Hint.TLabel").pack(anchor="w")
+        ttk.Label(f, text="Profile and Level are passed to FFmpeg. Main10 uses a 10-bit output pixel format.",
+                  style="Hint.TLabel", wraplength=self.px(390)).pack(anchor="w", pady=(2, 0))
+
         ttk.Checkbutton(f, text="Keep the original audio", variable=v["keep_audio"]).pack(anchor="w", pady=(8, 0))
         ttk.Checkbutton(f, text="Embed thumbnail as the video's cover picture",
                         variable=v["embed_cover"]).pack(anchor="w")
@@ -395,6 +427,19 @@ class App(tk.Tk):
         self.open_btn = ttk.Button(row, text="Show in folder", command=self.open_output_folder, state="disabled")
         self.open_btn.pack(side="left", fill="x", expand=True, padx=(4, 0))
         nb.bind("<<NotebookTabChanged>>", lambda e: self._update_summary())
+        self._update_encoder_options()
+
+    def _update_encoder_options(self):
+        if not hasattr(self, "ex_vars"):
+            return
+        codec = self.ex_vars["codec"].get()
+        profiles = ["auto", "baseline", "main", "high"] if codec == "x264" else ["auto", "main", "main10"]
+        self.profile_combo["values"] = profiles
+        if self.ex_vars["profile"].get() not in profiles:
+            self.ex_vars["profile"].set("auto")
+        is_cqp = self.ex_vars["rate_control"].get() == "CQP"
+        self.qp_spin.configure(state="normal" if is_cqp else "disabled")
+        self.bitrate_spin.configure(state="disabled" if is_cqp else "normal")
 
     # ------------------------------------------------------------------ settings <-> UI
     def _load_settings_into_ui(self):
@@ -414,6 +459,7 @@ class App(tk.Tk):
         self.expand_var.set(s.removal_expand)
         self.auto_shape_var.set(s.auto_shape)
         self._loading = False
+        self._update_encoder_options()
 
     def _collect_settings(self):
         s = self.settings
@@ -1070,6 +1116,12 @@ class App(tk.Tk):
         if not hasattr(self, "summary_lbl"):
             return
         lines = []
+        if hasattr(self, "ex_vars"):
+            codec = self.ex_vars["codec"].get()
+            mode = self.ex_vars["rate_control"].get()
+            target = (f"QP {self.ex_vars['qp'].get()}" if mode == "CQP"
+                      else f"{self.ex_vars['bitrate_kbps'].get()} kb/s ABR")
+            lines.append(f"- Encode with {codec} · {mode} ({target}) · {self.ex_vars['preset'].get()} preset")
         if self.regions:
             how = {"smart": "real background + AI fill", "inpaint": "fast fill", "blur": "blur"}[self._method_key()]
             lines.append(f"- Remove {len(self.regions)} logo area(s) ({how})")
@@ -1110,7 +1162,16 @@ class App(tk.Tk):
         ex = settings.export
         need_thumb = ex.embed_cover or ex.save_thumbnail
         thumb_job = self._thumbnail_job() if need_thumb else None
-        crf = QUALITY.get(ex.quality, 19)
+        try:
+            qp = int(ex.qp)
+            bitrate_kbps = int(ex.bitrate_kbps)
+        except (TypeError, ValueError, tk.TclError):
+            messagebox.showerror("Invalid encoding settings", "Enter a valid CQP value and ABR bitrate.", parent=self)
+            return
+        if not 0 <= qp <= 51 or bitrate_kbps <= 0:
+            messagebox.showerror("Invalid encoding settings",
+                                 "CQP must be 0–51 and ABR bitrate must be greater than zero.", parent=self)
+            return
 
         def progress(i, n):
             self.jobs.put(("progress", i, n))
@@ -1121,8 +1182,10 @@ class App(tk.Tk):
                 cover = thumb_job()
                 if ex.save_thumbnail:
                     cover.save(os.path.splitext(out)[0] + "_thumbnail.jpg", quality=92)
-            export_video(info, out, processor, crf=crf, preset=ex.preset, keep_audio=ex.keep_audio,
-                         cover=cover if ex.embed_cover else None, progress=progress, cancel=self.cancel_evt)
+            export_video(info, out, processor, preset=ex.preset, keep_audio=ex.keep_audio,
+                         cover=cover if ex.embed_cover else None, progress=progress, cancel=self.cancel_evt,
+                         codec=ex.codec, rate_control=ex.rate_control, qp=qp,
+                         bitrate_kbps=bitrate_kbps, profile=ex.profile, level=ex.level)
             return out
 
         def done(path):
