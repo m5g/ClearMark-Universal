@@ -41,7 +41,8 @@ The removal engine is **video-aware**. Most tools paint each frame from the logo
 | **Automatic logo detection** | Finds overlays that stay still while the picture changes, including semi-transparent marks, and traces their exact shape. |
 | **Video-aware removal** | Copies the real background from neighbouring frames with motion tracking, seam-free brightness blending, and AI fill for areas that are never uncovered. |
 | **Temporal stability** | Generated background is created once per shot and moved with the camera, so the result doesn't flicker. |
-| **Time ranges** | Each logo area can apply to the whole video or only part of it, which handles logos that jump between positions. |
+| **Time ranges** | Each logo area or imported mask can apply to the whole video or only part of it, which handles logos that jump between positions. |
+| **Multiple custom masks** | Import separate full-frame black/white PNG masks. White pixels are removed, black pixels are preserved; each mask has its own time interval. |
 | **Your watermark** | Text (any installed font, colour, outline, opacity) and/or a PNG logo, in 9 positions, stacked automatically when they share a corner. |
 | **Thumbnails** | Picks the best frame automatically (sharpness, exposure, colour), adds a title, and outputs YouTube (1280×720), Shorts/Reels (1080×1920) or square sizes. |
 | **Production export** | H.264 via ffmpeg, original audio kept, thumbnail embedded as cover art, original file never modified. |
@@ -89,7 +90,7 @@ The app is organised as a four-step workflow.
 
 | Step | What you do |
 |---|---|
-| **1 · Remove logo** | Click **Auto-detect logos**, or drag a box around the logo on the preview. The exact shape is highlighted in red. Tick **Show result** to compare. Use **From here / Until here** to limit a box to part of the video. **Save boxes for next time** reuses them for videos of the same resolution. |
+| **1 · Remove logo** | Click **Auto-detect logos**, drag a box around a logo, or import a full-frame black/white PNG mask. White mask pixels are removed; black pixels are preserved. Each box or mask is an independent entry: select it, then use **From here / Until here / Whole video** to set its own active interval. Multiple masks can overlap in time. Tick **Show result** to compare. **Save boxes for next time** reuses them for videos of the same resolution. |
 | **2 · My watermark** | Enter text (for example `@yourchannel`) and/or choose a PNG logo, then set position, size and opacity. |
 | **3 · Thumbnail** | **Find best frame** or **Use current frame**, add a title, choose an output size, then **Preview** or **Save**. |
 | **4 · Export** | Choose quality and file name, then **Export video**. Progress and remaining time are shown. |
