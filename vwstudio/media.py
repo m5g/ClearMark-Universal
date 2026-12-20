@@ -209,7 +209,7 @@ class VideoWriter:
             cmd += ["-profile:v:0", profile]
         if level and level != "auto":
             cmd += ["-level:v:0", level]
-        cmd += ["-pix_fmt", pix_fmt]
+        cmd += ["-pix_fmt:v:0", pix_fmt]
         if codec == "x265" and ext in (".mp4", ".m4v", ".mov"):
             cmd += ["-tag:v:0", "hvc1"]
         if audio_in is not None:
