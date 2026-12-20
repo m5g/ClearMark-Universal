@@ -270,3 +270,28 @@ def test_smart_remover_cleans_overlapping_mask_pixels_only_once():
     assert inpainter.painted_pixels == union_area
     assert np.all(result[20:50, 20:65] == (0, 255, 0))
     assert np.all(result[20:50, 65:80] == 80)
+
+
+def test_logo_remover_inpaints_overlapping_masks_as_one_union(monkeypatch):
+    from vwstudio.logo_removal import LogoRemover
+
+    calls = []
+
+    def fake_inpaint(image, mask, radius, method):
+        calls.append(mask.copy())
+        out = image.copy()
+        out[mask > 0] = (0, 255, 0)
+        return out
+
+    monkeypatch.setattr(cv2, "inpaint", fake_inpaint)
+    first = LogoRegion(20, 20, 40, 40)
+    second = LogoRegion(40, 20, 40, 40)
+    frame = np.full((H, W, 3), 80, np.uint8)
+
+    result = LogoRemover([first, second], method="inpaint", expand=0).apply(frame.copy(), 1.0)
+
+    expected_union_area = 40 * 40 + 40 * 40 - 20 * 40
+    assert len(calls) == 1
+    assert int(np.count_nonzero(calls[0])) == expected_union_area
+    assert np.all(result[20:60, 20:80] == (0, 255, 0))
+    assert np.all(result[20:60, 80:90] == 80)
