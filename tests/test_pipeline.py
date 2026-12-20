@@ -130,3 +130,23 @@ def test_import_png_mask_rejects_empty_mask(tmp_path):
     assert cv2.imwrite(path, np.zeros((H, W), np.uint8))
     with pytest.raises(ValueError, match="mask is empty"):
         load_png_mask(path, W, H)
+
+
+
+def test_multiple_masks_obey_independent_time_ranges():
+    from vwstudio.logo_removal import LogoRemover
+
+    first = LogoRegion(20, 20, 40, 40, start=1.0, end=2.0)
+    second = LogoRegion(100, 20, 40, 40, start=3.0, end=4.0)
+    y, x = np.indices((H, W))
+    source = (((x // 4 + y // 4) % 2) * 255).astype(np.uint8)
+    frame = np.repeat(source[:, :, None], 3, axis=2)
+    remover = LogoRemover([first, second], method="blur", expand=0)
+
+    at_first = remover.apply(frame.copy(), 1.5)
+    assert not np.array_equal(at_first[20:60, 20:60], frame[20:60, 20:60])
+    assert np.array_equal(at_first[20:60, 100:140], frame[20:60, 100:140])
+
+    at_second = remover.apply(frame.copy(), 3.5)
+    assert np.array_equal(at_second[20:60, 20:60], frame[20:60, 20:60])
+    assert not np.array_equal(at_second[20:60, 100:140], frame[20:60, 100:140])
