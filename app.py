@@ -440,6 +440,8 @@ class App(tk.Tk):
         is_cqp = self.ex_vars["rate_control"].get() == "CQP"
         self.qp_spin.configure(state="normal" if is_cqp else "disabled")
         self.bitrate_spin.configure(state="disabled" if is_cqp else "normal")
+        if hasattr(self, "summary_lbl"):
+            self._update_summary()
 
     # ------------------------------------------------------------------ settings <-> UI
     def _load_settings_into_ui(self):
@@ -1123,8 +1125,11 @@ class App(tk.Tk):
         if hasattr(self, "ex_vars"):
             codec = self.ex_vars["codec"].get()
             mode = self.ex_vars["rate_control"].get()
-            target = (f"QP {self.ex_vars['qp'].get()}" if mode == "CQP"
-                      else f"{self.ex_vars['bitrate_kbps'].get()} kb/s ABR")
+            try:
+                target = (f"QP {self.ex_vars['qp'].get()}" if mode == "CQP"
+                          else f"{self.ex_vars['bitrate_kbps'].get()} kb/s")
+            except tk.TclError:
+                target = "enter encoding target"
             lines.append(f"- Encode with {codec} · {mode} ({target}) · {self.ex_vars['preset'].get()} preset")
         if self.regions:
             how = {"smart": "real background + AI fill", "inpaint": "fast fill", "blur": "blur"}[self._method_key()]
