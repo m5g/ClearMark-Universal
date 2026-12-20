@@ -183,7 +183,10 @@ class _Track:
             M = mats.get(j)
             if M is None or np.hypot(*(M @ centre - centre)[:2]) < 1.0:
                 continue   # cut in between, or the scenery hasn't moved enough to reveal anything
-            source_blocked = self.blocked.get(j, self.holes[j])
+            # The current track's own logo must never become a background source,
+            # even when its time interval is inactive in frame j. Otherwise a logo
+            # present outside the selected removal interval can be copied back in.
+            source_blocked = self.blocked.get(j, self.holes[j]) | self.holes[j]
             valid = cv2.warpAffine((~source_blocked).astype(np.uint8), M[:2], (w, h),
                                    flags=cv2.INTER_NEAREST) > 0
             cover = int((hole & valid).sum())
