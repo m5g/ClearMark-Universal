@@ -222,20 +222,22 @@ class _Track:
             if need.any():
                 warped = cv2.warpAffine(key[1], M[:2], (w, h), flags=cv2.INTER_LINEAR,
                                         borderMode=cv2.BORDER_REPLICATE)
-                covered = cv2.warpAffine(np.ones((h, w), np.uint8), M[:2], (w, h), flags=cv2.INTER_NEAREST) > 0
-                check = ring & covered & ~blocked
-                if need[~covered].any() or check.sum() < 60:
+                source_valid = cv2.warpAffine(key[3].astype(np.uint8), M[:2], (w, h),
+                                              flags=cv2.INTER_NEAREST) > 0
+                check = ring & source_valid & ~blocked
+                take = need & source_valid
+                if check.sum() < 60:
                     key = None
                 else:
                     diff = roi[check].astype(np.float32) - warped[check].astype(np.float32)
                     if np.abs(diff - np.median(diff, axis=0)).mean() > MAX_RESIDUAL * 1.3:
                         key = None   # scenery changed (something moved through): regenerate
-                    else:
-                        out[need] = _harmonize(out, warped, need, known)[need]
-                        self.sources[need] = 2
-                        need[:] = False
+                    elif take.any():
+                        out[take] = _harmonize(out, warped, take, known)[take]
+                        self.sources[take] = 2
+                        need &= ~take
             if key is not None:
-                self.key = (idx, key[1], M)
+                self.key = (idx, key[1], M, key[3])
         else:
             key = None
 
@@ -243,7 +245,9 @@ class _Track:
         if need.any():
             self.sources[need] = 3
             out = inpainter.inpaint(out, need.astype(np.uint8) * 255)
-            self.key = (idx, out.copy(), _I3)
+            # The carried patch may contain untouched neighbouring logos. Only pixels
+            # outside the shared blocked mask are safe to reuse as temporal sources.
+            self.key = (idx, out.copy(), _I3, ~blocked.copy())
         elif key is None:
             self.key = None
 
