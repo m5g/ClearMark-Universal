@@ -144,13 +144,14 @@ class App(tk.Tk):
 
         opts = ttk.Frame(left, padding=(0, 4, 0, 0))
         opts.pack(fill="x")
+        self.preview_mode = tk.StringVar(value="ORIGINAL")
         self.show_result = tk.BooleanVar(value=False)
-        ttk.Checkbutton(opts, text="Show result", variable=self.show_result,
-                        command=self.schedule_refresh).pack(side="left")
         self.show_boxes = tk.BooleanVar(value=True)
-        ttk.Checkbutton(opts, text="Highlight logo areas", variable=self.show_boxes,
-                        command=self.schedule_refresh).pack(side="left", padx=14)
-        ttk.Label(opts, text="Tip: drag on the picture to mark a logo.  Left/Right keys step frames.",
+        ttk.Label(opts, text="Preview:").pack(side="left", padx=(0, 5))
+        for mode in ("ORIGINAL", "MASK OVERLAY", "RESULT"):
+            ttk.Radiobutton(opts, text=mode, value=mode, variable=self.preview_mode,
+                            command=lambda m=mode: self._set_preview_mode(m)).pack(side="left", padx=3)
+        ttk.Label(opts, text="Tip: drag to mark a logo · Left/Right steps frames",
                   style="Hint.TLabel").pack(side="right")
 
         nb = ttk.Notebook(right)
@@ -485,8 +486,8 @@ class App(tk.Tk):
     def _watermark_changed(self):
         if getattr(self, "_loading", False):
             return
-        if self.info is not None and not self.show_result.get():
-            self.show_result.set(True)
+        if self.info is not None and self.preview_mode.get() != "RESULT":
+            self._set_preview_mode("RESULT")
         self._invalidate()
 
     def processor(self) -> Processor:
@@ -663,7 +664,7 @@ class App(tk.Tk):
         audio = "with audio" if info.has_audio else "no audio"
         self.file_lbl.config(text=f"{os.path.basename(path)}   |   {info.width}x{info.height}, "
                                   f"{info.fps:.3g} fps, {fmt_time(info.duration)}, {audio}")
-        self.show_result.set(False)
+        self._set_preview_mode("MASK OVERLAY")
         self._refresh_tree()
         self._processor = self._fast_processor = None
         self._version += 1
@@ -718,6 +719,12 @@ class App(tk.Tk):
             self.after_cancel(self._refresh_job)
         self._refresh_job = self.after(delay, self.refresh_preview)
 
+    def _set_preview_mode(self, mode: str):
+        self.preview_mode.set(mode)
+        self.show_result.set(mode == "RESULT")
+        self.show_boxes.set(mode == "MASK OVERLAY")
+        self.schedule_refresh(0)
+
     def refresh_preview(self):
         self._refresh_job = None
         c = self.canvas
@@ -729,8 +736,9 @@ class App(tk.Tk):
                           justify="center")
             return
         img = self.frame.copy()
-        showing_result = self.show_result.get()
-        label = "RESULT" if showing_result else "ORIGINAL"
+        mode = self.preview_mode.get()
+        showing_result = mode == "RESULT"
+        label = mode
         if showing_result:
             try:
                 proc = self.processor()
@@ -747,7 +755,7 @@ class App(tk.Tk):
                     img = proc.process(img, self.t)
             except Exception as e:  # keep the preview alive on bad settings
                 self.set_status(f"Preview error: {e}")
-        elif self.show_boxes.get():
+        elif mode == "MASK OVERLAY":
             self._tint_regions(img)
         h, w = img.shape[:2]
         scale = min(cw / w, ch / h)
@@ -758,7 +766,7 @@ class App(tk.Tk):
         self._photo = ImageTk.PhotoImage(pil)
         c.create_image(ox, oy, image=self._photo, anchor="nw")
         self._view = (scale, ox, oy)
-        if self.show_boxes.get() and not showing_result:
+        if mode == "MASK OVERLAY":
             for i, r in enumerate(self.regions):
                 color = SELECT_COLOR if i == self.selected else REMOVE_COLOR
                 x0, y0 = ox + r.x * scale, oy + r.y * scale
