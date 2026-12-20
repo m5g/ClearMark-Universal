@@ -145,7 +145,7 @@ def sample_frames(info: VideoInfo, count: int = 32, start: float | None = None,
 
 
 class VideoWriter:
-    """Pipes BGR frames into ffmpeg (H.264), copying the source audio and optional cover image."""
+    """Pipes BGR frames into ffmpeg (x264 or x265), copying audio and an optional cover image."""
 
     _COPYABLE_AUDIO = {".mp4": {"aac", "mp3", "alac", "ac3", "eac3", "opus"},
                        ".mov": {"aac", "mp3", "alac", "pcm_s16le"},
@@ -153,13 +153,25 @@ class VideoWriter:
                        ".mkv": None}  # None = anything
 
     def __init__(self, out_path: str, info: VideoInfo, crf: int = 20, preset: str = "medium",
-                 keep_audio: bool = True, cover_image: str | None = None):
+                 keep_audio: bool = True, cover_image: str | None = None, codec: str = "x264",
+                 rate_control: str = "CRF", qp: int = 19, bitrate_kbps: int = 8000,
+                 profile: str = "auto", level: str = "auto"):
         ffmpeg = find_ffmpeg()
         if not ffmpeg:
             raise RuntimeError("ffmpeg was not found. Install it (winget install ffmpeg) "
                                "or run: pip install imageio-ffmpeg")
         self.out_path = out_path
-        # libx264 with yuv420p needs even dimensions.
+        codec = str(codec).lower()
+        rate_control = str(rate_control).upper()
+        if codec not in ("x264", "x265"):
+            raise ValueError(f"Unsupported video codec: {codec}")
+        if rate_control not in ("CRF", "CQP", "ABR"):
+            raise ValueError(f"Unsupported rate-control mode: {rate_control}")
+        if not 0 <= int(qp) <= 51:
+            raise ValueError("CQP value must be between 0 and 51")
+        if int(bitrate_kbps) <= 0:
+            raise ValueError("ABR bitrate must be greater than zero")
+        # Both encoders use even dimensions for the selected 4:2:0 pixel formats.
         self.w, self.h = info.width - info.width % 2, info.height - info.height % 2
         ext = os.path.splitext(out_path)[1].lower()
 
@@ -181,7 +193,25 @@ class VideoWriter:
             cmd += ["-map", f"{audio_in}:a:0?"]
         if cover_in is not None:
             cmd += ["-map", f"{cover_in}:v:0"]
-        cmd += ["-c:v:0", "libx264", "-preset", preset, "-crf", str(crf), "-pix_fmt", "yuv420p"]
+        encoder = "libx264" if codec == "x264" else "libx265"
+        pix_fmt = "yuv420p10le" if codec == "x265" and profile == "main10" else "yuv420p"
+        cmd += ["-c:v:0", encoder, "-preset", preset]
+        if rate_control == "ABR":
+            cmd += ["-b:v:0", f"{int(bitrate_kbps)}k"]
+        elif rate_control == "CQP":
+            if codec == "x264":
+                cmd += ["-qp", str(int(qp))]
+            else:
+                cmd += ["-x265-params", f"qp={int(qp)}"]
+        else:  # CRF is retained for existing Python callers and older integrations.
+            cmd += ["-crf", str(int(crf))]
+        if profile and profile != "auto":
+            cmd += ["-profile:v:0", profile]
+        if level and level != "auto":
+            cmd += ["-level:v:0", level]
+        cmd += ["-pix_fmt", pix_fmt]
+        if codec == "x265" and ext in (".mp4", ".m4v", ".mov"):
+            cmd += ["-tag:v:0", "hvc1"]
         if audio_in is not None:
             allowed = self._COPYABLE_AUDIO.get(ext, set())
             if allowed is None or info.audio_codec in allowed:
