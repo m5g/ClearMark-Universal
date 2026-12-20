@@ -451,3 +451,26 @@ def test_smart_shared_tracking_mask_respects_other_regions_time_ranges():
     assert not first_track.blocked[1][second_slice].any()
     # Once the second region becomes active, every track must exclude it.
     assert first_track.blocked[2][second_slice].all()
+
+
+
+def test_smart_track_never_uses_its_own_logo_as_source_outside_active_interval():
+    from vwstudio.smart_fill import _Track
+
+    region = LogoRegion(40, 40, 30, 30, start=2.0, end=4.0)
+    track = _Track(region, W, H, expand=0)
+    frame = np.full((H, W, 3), 80, np.uint8)
+
+    # Frame 1 is outside the removal interval, so the shared active-mask
+    # union is empty. The track's own logo pixels must still be excluded
+    # when frame 1 is considered as a source for an active frame.
+    track.push(1, frame)
+    track.set_blocked(1, np.zeros((H, W), np.uint8))
+
+    x0, y0, x1, y1 = track.p["box"]
+    own = track.holes[1]
+    source_blocked = track._source_blocked(1)
+
+    assert np.array_equal(source_blocked, own)
+    assert source_blocked.any()
+    assert not source_blocked[0, 0]
