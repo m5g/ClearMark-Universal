@@ -23,6 +23,11 @@ def _gray(img):
     return cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
 
 
+def _safe_source_valid(valid: np.ndarray) -> np.ndarray:
+    """Keep a small guard band so linear image warps cannot sample blocked neighbours."""
+    return cv2.erode(valid.astype(np.uint8), _disk(2)) > 0
+
+
 def _harmonize(out: np.ndarray, patch: np.ndarray, take: np.ndarray, known: np.ndarray) -> np.ndarray:
     """Shift `patch` brightness smoothly so it meets the trusted pixels around `take` without a seam.
 
@@ -74,7 +79,7 @@ class _Track:
         self.holes: dict[int, np.ndarray] = {}
         self.blocked: dict[int, np.ndarray] = {}  # union of all active logo masks in this ROI
         self.motion: dict[int, np.ndarray | None] = {}   # j -> 3x3 mapping roi(j) coords to roi(j+1)
-        self.key = None   # (frame index, cleaned roi, transform from key frame to last cleaned frame)
+        self.key = None   # (frame index, cleaned roi, transform, source-valid mask)
 
     # -- buffering
     def push(self, idx: int, frame: np.ndarray):
@@ -188,7 +193,7 @@ class _Track:
             if M is None or np.hypot(*(M @ centre - centre)[:2]) < 1.0:
                 continue   # cut in between, or the scenery hasn't moved enough to reveal anything
             source_blocked = self._source_blocked(j)
-            valid = cv2.warpAffine((~source_blocked).astype(np.uint8), M[:2], (w, h),
+            valid = cv2.warpAffine(_safe_source_valid(~source_blocked).astype(np.uint8), M[:2], (w, h),
                                    flags=cv2.INTER_NEAREST) > 0
             cover = int((hole & valid).sum())
             check = ring & valid
@@ -222,7 +227,7 @@ class _Track:
             if need.any():
                 warped = cv2.warpAffine(key[1], M[:2], (w, h), flags=cv2.INTER_LINEAR,
                                         borderMode=cv2.BORDER_REPLICATE)
-                source_valid = cv2.warpAffine(key[3].astype(np.uint8), M[:2], (w, h),
+                source_valid = cv2.warpAffine(_safe_source_valid(key[3]).astype(np.uint8), M[:2], (w, h),
                                               flags=cv2.INTER_NEAREST) > 0
                 check = ring & source_valid & ~blocked
                 take = need & source_valid
