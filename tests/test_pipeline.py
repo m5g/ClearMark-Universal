@@ -10,7 +10,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from vwstudio.ai_fill import TeleaInpainter  # noqa: E402
 from vwstudio.logo_removal import LogoRegion, detect_logos  # noqa: E402
-from vwstudio.media import probe, sample_frames  # noqa: E402
+from vwstudio.media import VideoInfo, VideoWriter, probe, sample_frames  # noqa: E402
 from vwstudio.pipeline import Processor, export_video  # noqa: E402
 from vwstudio.thumbnail import ThumbnailSettings, best_frame_time  # noqa: E402
 from vwstudio.watermark import WatermarkSettings  # noqa: E402
@@ -175,3 +175,68 @@ def test_smart_remover_respects_independent_mask_time_ranges():
     assert np.all(at_second[20:50, 20:50] == 80)
     assert np.all(at_second[20:50, 100:130] == (0, 255, 0))
 
+
+
+
+def test_x264_cqp_export_command_includes_profile_and_level(monkeypatch, tmp_path):
+    import io
+    import vwstudio.media as media
+
+    commands = []
+
+    class FakeProcess:
+        def __init__(self, cmd, **kwargs):
+            commands.append(cmd)
+            self.stdin = io.BytesIO()
+
+    monkeypatch.setattr(media, "find_ffmpeg", lambda: "ffmpeg")
+    monkeypatch.setattr(media.subprocess, "Popen", FakeProcess)
+    info = VideoInfo(str(tmp_path / "source.mp4"), W, H, FPS, str(FPS), N, N / FPS, "aac")
+    writer = VideoWriter(str(tmp_path / "out.mp4"), info, codec="x264", rate_control="CQP",
+                         qp=23, profile="high", level="4.1")
+    cmd = commands[0]
+    assert "libx264" in cmd
+    assert cmd[cmd.index("-qp") + 1] == "23"
+    assert cmd[cmd.index("-profile:v:0") + 1] == "high"
+    assert cmd[cmd.index("-level:v:0") + 1] == "4.1"
+    assert cmd[cmd.index("-c:a") + 1] == "copy"
+    writer._log.close()
+
+
+def test_x265_abr_main10_export_command(monkeypatch, tmp_path):
+    import io
+    import vwstudio.media as media
+
+    commands = []
+
+    class FakeProcess:
+        def __init__(self, cmd, **kwargs):
+            commands.append(cmd)
+            self.stdin = io.BytesIO()
+
+    monkeypatch.setattr(media, "find_ffmpeg", lambda: "ffmpeg")
+    monkeypatch.setattr(media.subprocess, "Popen", FakeProcess)
+    info = VideoInfo(str(tmp_path / "source.mp4"), W, H, FPS, str(FPS), N, N / FPS, None)
+    writer = VideoWriter(str(tmp_path / "out.mp4"), info, codec="x265", rate_control="ABR",
+                         bitrate_kbps=6000, profile="main10", level="5.1", keep_audio=False)
+    cmd = commands[0]
+    assert "libx265" in cmd
+    assert cmd[cmd.index("-b:v:0") + 1] == "6000k"
+    assert cmd[cmd.index("-profile:v:0") + 1] == "main10"
+    assert cmd[cmd.index("-level:v:0") + 1] == "5.1"
+    assert cmd[cmd.index("-pix_fmt") + 1] == "yuv420p10le"
+    assert cmd[cmd.index("-tag:v:0") + 1] == "hvc1"
+    writer._log.close()
+
+
+def test_old_export_quality_setting_migrates_to_cqp(tmp_path):
+    import json
+    from vwstudio.settings import load_settings
+
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps({"export": {"quality": "Balanced", "preset": "slow"}}), encoding="utf-8")
+    settings = load_settings(str(path))
+    assert settings.export.qp == 22
+    assert settings.export.codec == "x264"
+    assert settings.export.rate_control == "CQP"
+    assert settings.export.preset == "slow"
