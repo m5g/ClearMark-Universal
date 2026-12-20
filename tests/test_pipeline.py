@@ -98,3 +98,35 @@ def test_export_with_watermark_and_cover(clip, tmp_path):
     result = probe(out)
     assert (result.width, result.height) == (W, H)
     assert abs(result.frame_count - N) <= 1
+
+
+
+def test_import_png_mask_white_remove_black_preserve(tmp_path):
+    from vwstudio.mask_io import load_png_mask
+
+    mask = np.zeros((H, W), np.uint8)
+    mask[30:50, 40:70] = 255
+    path = str(tmp_path / "mask.png")
+    assert cv2.imwrite(path, mask)
+    region = load_png_mask(path, W, H)
+    assert (region.x, region.y, region.w, region.h) == (40, 30, 30, 20)
+    assert region.mask.shape == (20, 30)
+    assert np.all(region.mask == 255)
+
+
+def test_import_png_mask_rejects_wrong_canvas_size(tmp_path):
+    from vwstudio.mask_io import load_png_mask
+
+    path = str(tmp_path / "wrong-size.png")
+    assert cv2.imwrite(path, np.full((H // 2, W // 2), 255, np.uint8))
+    with pytest.raises(ValueError, match="exact video frame dimensions"):
+        load_png_mask(path, W, H)
+
+
+def test_import_png_mask_rejects_empty_mask(tmp_path):
+    from vwstudio.mask_io import load_png_mask
+
+    path = str(tmp_path / "empty.png")
+    assert cv2.imwrite(path, np.zeros((H, W), np.uint8))
+    with pytest.raises(ValueError, match="mask is empty"):
+        load_png_mask(path, W, H)
