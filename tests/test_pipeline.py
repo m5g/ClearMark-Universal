@@ -500,6 +500,8 @@ def test_smart_generated_cache_marks_other_active_masks_invalid_as_sources():
     source_valid = track.key[3]
 
     assert source_valid.shape == blocked_roi.shape
-    assert not source_valid[blocked_roi].any()
+    own_roi = track.holes[0]
+    assert source_valid[own_roi].all()  # this track's hole was cleaned before caching
+    assert not source_valid[blocked_roi & ~own_roi].any()  # neighbouring logo remains unsafe
     assert source_valid[0, 0]
 
