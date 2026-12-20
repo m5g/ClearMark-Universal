@@ -45,7 +45,7 @@ The removal engine is **video-aware**. Most tools paint each frame from the logo
 | **Multiple custom masks** | Import separate full-frame black/white PNG masks (canvas dimensions must exactly match the video). White pixels are removed, black pixels are preserved; each mask has its own time interval. Imported masks are shown immediately in MASK OVERLAY mode. |
 | **Your watermark** | Text (any installed font, colour, outline, opacity) and/or a PNG logo, in 9 positions, stacked automatically when they share a corner. |
 | **Thumbnails** | Picks the best frame automatically (sharpness, exposure, colour), adds a title, and outputs YouTube (1280×720), Shorts/Reels (1080×1920) or square sizes. |
-| **Production export** | H.264 via ffmpeg, original audio kept, thumbnail embedded as cover art, original file never modified. |
+| **Production export** | Choose x264 (H.264) or x265 (H.265/HEVC), CQP or ABR rate control, profile, level and preset; original audio is copied when the output container supports it. |
 | **Batch CLI** | Process folders of videos with the same settings you saved in the app. |
 | **Presets** | Watermark style, thumbnail style and logo positions are remembered between sessions. |
 
@@ -93,7 +93,7 @@ The app is organised as a four-step workflow. The preview has three modes: ORIGI
 | **1 · Remove logo** | Click **Auto-detect logos**, drag a box around a logo, or import a full-frame black/white PNG mask. White mask pixels are removed; black pixels are preserved. Each box or mask is an independent entry: select it, then use **From here / Until here / Whole video** to set its own active interval. Multiple masks can have overlapping time ranges. Use **MASK OVERLAY** to inspect the active mask and **RESULT** to preview removal. **Save boxes for next time** reuses them for videos of the same resolution. |
 | **2 · My watermark** | Enter text (for example `@yourchannel`) and/or choose a PNG logo, then set position, size and opacity. |
 | **3 · Thumbnail** | **Find best frame** or **Use current frame**, add a title, choose an output size, then **Preview** or **Save**. |
-| **4 · Export** | Choose quality and file name, then **Export video**. Progress and remaining time are shown. |
+| **4 · Export** | Choose x264/H.264 or x265/H.265, CQP or ABR, QP/bitrate, profile, level and preset; then **Export video**. Progress and remaining time are shown. |
 
 Keyboard: <kbd>←</kbd>/<kbd>→</kbd> step one frame, <kbd>Delete</kbd> removes the selected box.
 
@@ -140,7 +140,9 @@ python cli.py clip.mp4 --region 560,1120,90,115@2-6 --method inpaint
 | `--thumbnail [SECONDS]` | Save `<name>_thumbnail.jpg` (default: best frame) |
 | `--title`, `--thumb-size {youtube,shorts,square,video}` | Thumbnail title and size |
 | `--cover` | Embed the thumbnail as the video's cover art |
-| `--crf N`, `--preset P`, `--no-audio` | Encoding options |
+| `--codec {x264,x265}` | H.264 or H.265/HEVC encoder |
+| `--rate-control {CQP,ABR}`, `--qp N`, `--bitrate-kbps N` | Constant QP or average bitrate settings |
+| `--profile P`, `--level L`, `--preset P`, `--no-audio` | Encoder profile, level, speed/size preset and audio control |
 | `--thumbnail-only` | Make thumbnails without exporting video |
 | `--download-model` | Install the AI fill model |
 
@@ -161,7 +163,7 @@ flowchart LR
     I -- yes --> J[LaMa AI fill<br/>once per shot, carried with camera]
     I -- no --> K
     J --> K[Your watermark]
-    K --> L[ffmpeg H.264 + original audio<br/>+ cover thumbnail]
+    K --> L[ffmpeg x264 / x265<br/>+ selected rate control<br/>+ original audio and cover]
 ```
 
 1. **Detection.** Frames sampled across the video are compared. A logo's edges point the same way in nearly every frame, while scenery edges come and go, so a low-percentile edge-agreement map isolates static overlays. Inside each candidate box, the per-pixel median of how much each frame is brightened or darkened gives the logo's exact shape and opacity.
@@ -169,7 +171,7 @@ flowchart LR
 3. **Background recovery.** Up to 40 frames on either side are aligned to the current frame. Pixels hidden by the logo now but visible then are copied in, largest-coverage source first to keep seams to a minimum. Sources are only accepted when the surrounding scenery matches once brightness differences are removed.
 4. **Blending.** Each copied piece gets a smooth brightness correction spread inward from its border, which avoids visible seams from exposure changes or vignetting.
 5. **Generation.** Pixels never uncovered within the window are filled by LaMa. The generated background is stored per shot and warped along with the camera in later frames, and is only regenerated when the scene changes.
-6. **Encoding.** Frames are piped to ffmpeg (libx264, yuv420p, `+faststart`). Two decoders run in parallel, one 40 frames ahead, so memory stays constant regardless of video length.
+6. **Encoding.** Frames are piped to ffmpeg using libx264 or libx265. Choose CQP (constant quantizer) or ABR (average target bitrate), plus encoder profile, level and preset. x265 Main10 uses a 10-bit output format. Compatible original audio is stream-copied; unsupported audio/container combinations are converted to AAC. MP4-family outputs use `+faststart`. Two decoders run in parallel, one 40 frames ahead, so memory stays constant regardless of video length.
 
 ## Project structure
 
