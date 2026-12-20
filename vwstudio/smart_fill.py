@@ -91,6 +91,10 @@ class _Track:
         if idx - 1 in self.crops:
             self.motion[idx - 1] = self._estimate(idx - 1, idx)
 
+    def reset_temporal(self):
+        """Discard generated background so it cannot leak across inactive intervals."""
+        self.key = None
+
     def prune(self, before: int):
         for d in (self.crops, self.grays, self.holes, self.blocked):
             for k in [k for k in d if k < before]:
@@ -284,6 +288,10 @@ class SmartRemover:
                 excluded = processed[y0:y1, x0:x1]
                 frame = tr.clean(idx, frame, t, self.inpainter, excluded)
                 processed[y0:y1, x0:x1] |= own
+            else:
+                # Inactive tracks are skipped below, so explicitly invalidate their
+                # generated-background cache at the interval boundary.
+                tr.reset_temporal()
             tr.prune(idx - LOOKAHEAD)
         return frame
 
