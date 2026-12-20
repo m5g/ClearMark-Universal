@@ -247,23 +247,38 @@ class LogoRemover:
     def _prepare(self, width: int, height: int):
         pad = self.expand + TRACK_RADIUS + 8
         self._prepared = [prepare_region(r, width, height, self.expand, pad) for r in self.regions]
-        for p in self._prepared:
-            p["soft"] = cv2.GaussianBlur(p["mask"], (0, 0), 2.0).astype(np.float32)[..., None] / 255.0
         self._size = (width, height)
 
     def apply(self, frame: np.ndarray, t: float) -> np.ndarray:
         h, w = frame.shape[:2]
         if self._size != (w, h):
             self._prepare(w, h)
+
+        # Build one frame-sized union from the masks active at this timestamp.
+        # This prevents overlapping regions from inpainting/blurring the same pixels twice.
+        union = np.zeros((h, w), np.uint8)
+        active_regions = []
         for p in self._prepared:
             if not p["region"].active(t) or not p["mask"].any():
                 continue
             x0, y0, x1, y1 = p["box"]
             roi = frame[y0:y1, x0:x1]
-            if self.method == "blur":
-                r = p["region"]
-                filled = cv2.GaussianBlur(roi, (0, 0), max(4.0, 0.15 * max(r.w, r.h)))
-                frame[y0:y1, x0:x1] = (roi * (1 - p["soft"]) + filled * p["soft"]).astype(np.uint8)
-            else:
-                frame[y0:y1, x0:x1] = cv2.inpaint(roi, frame_mask(roi, p), 5, cv2.INPAINT_TELEA)
+            current = frame_mask(roi, p)
+            union[y0:y1, x0:x1] = cv2.bitwise_or(union[y0:y1, x0:x1], current)
+            active_regions.append(p)
+
+        if not active_regions or not union.any():
+            return frame
+
+        x, y, bw, bh = cv2.boundingRect(union)
+        roi = frame[y:y + bh, x:x + bw]
+        mask = union[y:y + bh, x:x + bw]
+        if self.method == "blur":
+            # Use one blur pass over the union; the largest active region sets its radius.
+            radius = max(max(p["region"].w, p["region"].h) for p in active_regions)
+            filled = cv2.GaussianBlur(roi, (0, 0), max(4.0, 0.15 * radius))
+            soft = cv2.GaussianBlur(mask, (0, 0), 2.0).astype(np.float32)[..., None] / 255.0
+            frame[y:y + bh, x:x + bw] = (roi * (1 - soft) + filled * soft).astype(np.uint8)
+        else:
+            frame[y:y + bh, x:x + bw] = cv2.inpaint(roi, mask, 5, cv2.INPAINT_TELEA)
         return frame
