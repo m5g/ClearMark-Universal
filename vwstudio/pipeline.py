@@ -100,8 +100,10 @@ def render_thumbnail(info: VideoInfo, processor: Processor, t: float, settings: 
 def export_video(info: VideoInfo, out_path: str, processor: Processor, crf: int = 20,
                  preset: str = "medium", keep_audio: bool = True, cover=None,
                  progress: Callable[[int, int], None] | None = None,
-                 cancel: threading.Event | None = None) -> str:
-    """Re-encode the video with `processor` applied to every frame. `cover` is a PIL image or None."""
+                 cancel: threading.Event | None = None, codec: str = "x264",
+                 rate_control: str | None = None, qp: int = 19, bitrate_kbps: int = 8000,
+                 profile: str = "auto", level: str = "auto") -> str:
+    """Re-encode every processed frame. rate_control=None preserves the legacy CRF API."""
     cover_path = None
     if cover is not None:
         fd, cover_path = tempfile.mkstemp(suffix=".jpg")
@@ -109,7 +111,10 @@ def export_video(info: VideoInfo, out_path: str, processor: Processor, crf: int 
         cover.convert("RGB").save(cover_path, quality=92)
 
     tmp_out = out_path + ".part" + os.path.splitext(out_path)[1]
-    writer = VideoWriter(tmp_out, info, crf=crf, preset=preset, keep_audio=keep_audio, cover_image=cover_path)
+    writer = VideoWriter(tmp_out, info, crf=crf, preset=preset, keep_audio=keep_audio,
+                         cover_image=cover_path, codec=codec,
+                         rate_control=rate_control or "CRF", qp=qp, bitrate_kbps=bitrate_kbps,
+                         profile=profile, level=level)
     try:
         for i, frame in enumerate(processor.frames(), 1):
             writer.write(frame)
