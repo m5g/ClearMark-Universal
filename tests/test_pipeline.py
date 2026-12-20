@@ -522,7 +522,7 @@ def test_smart_source_validity_erodes_blocked_edges_for_linear_warp():
 
 
 def test_smart_generated_cache_is_rejected_when_moving_object_enters_logo_ring():
-    from vwstudio.smart_fill import SmartRemover, _Track, _I3
+    from vwstudio.smart_fill import _Track, _I3
 
     class MarkerInpainter:
         def inpaint(self, image, mask):
@@ -545,7 +545,6 @@ def test_smart_generated_cache_is_rejected_when_moving_object_enters_logo_ring()
     track.set_blocked(1, np.zeros((H, W), np.uint8))
 
     assert track.motion.get(0) is not None
-    x0, y0, x1, y1 = track.p["box"]
     clean_patch = track.crops[0].copy()
     track.key = (0, clean_patch, _I3.copy(), np.ones(clean_patch.shape[:2], dtype=bool))
 
