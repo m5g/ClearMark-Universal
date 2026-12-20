@@ -521,6 +521,41 @@ def test_smart_source_validity_erodes_blocked_edges_for_linear_warp():
 
 
 
+
+@pytest.mark.parametrize("size", [4, 5, 6])
+def test_smart_generated_cache_is_rejected_for_small_moving_object(size):
+    from vwstudio.smart_fill import _Track, _I3
+
+    class MarkerInpainter:
+        def inpaint(self, image, mask):
+            out = image.copy()
+            out[mask > 0] = (0, 255, 0)
+            return out
+
+    region = LogoRegion(40, 40, 30, 30)
+    track = _Track(region, W, H, expand=0)
+    before = np.full((H, W, 3), 80, np.uint8)
+    after = before.copy()
+    # A small object has just emerged into the tracking ring.
+    after[34:34 + size, 45:45 + size] = (220, 30, 30)
+
+    track.push(0, before)
+    track.set_blocked(0, np.zeros((H, W), np.uint8))
+    track.push(1, after)
+    track.set_blocked(1, np.zeros((H, W), np.uint8))
+
+    # Isolate cache validation from feature-tracking variability.
+    track.motion[0] = _I3.copy()
+    track.key = (0, track.crops[0].copy(), _I3.copy(),
+                 np.ones(track.crops[0].shape[:2], dtype=bool))
+
+    track.clean(1, after.copy(), 1.0, MarkerInpainter())
+
+    assert not np.any(track.sources == 2), (
+        f"stale generated cache was reused for a {size}x{size} moving object"
+    )
+    assert np.all(track.sources[track.holes[1]] == 3)
+
 def test_smart_generated_cache_is_rejected_when_moving_object_enters_logo_ring():
     from vwstudio.smart_fill import _Track, _I3
 
