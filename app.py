@@ -775,6 +775,8 @@ class App(tk.Tk):
     def _tint_regions(self, img):
         h, w = img.shape[:2]
         for r in self.regions:
+            if not r.active(self.t):
+                continue
             rr = r.clamp(w, h)
             roi = img[rr.y:rr.y + rr.h, rr.x:rr.x + rr.w]
             m = np.full(roi.shape[:2], 255, np.uint8) if rr.mask is None else rr.mask
