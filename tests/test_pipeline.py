@@ -378,7 +378,9 @@ def test_smart_track_stops_temporal_sources_at_scene_cut():
     before_cut = np.full((H, W, 3), 30, np.uint8)
     after_cut = np.full((H, W, 3), 220, np.uint8)
     track.push(0, before_cut)
+    track.set_blocked(0, np.zeros((H, W), np.uint8))
     track.push(1, after_cut)
+    track.set_blocked(1, np.zeros((H, W), np.uint8))
 
     # A hard visual discontinuity must invalidate the adjacent-frame motion
     # transform so generated/background pixels are not carried across shots.
