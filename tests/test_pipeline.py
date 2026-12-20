@@ -240,3 +240,33 @@ def test_old_export_quality_setting_migrates_to_cqp(tmp_path):
     assert settings.export.codec == "x264"
     assert settings.export.rate_control == "CQP"
     assert settings.export.preset == "slow"
+
+
+def test_smart_remover_cleans_overlapping_mask_pixels_only_once():
+    from vwstudio.smart_fill import SmartRemover
+
+    class CountingInpainter:
+        def __init__(self):
+            self.painted_pixels = 0
+            self.calls = 0
+
+        def inpaint(self, image, mask):
+            self.calls += 1
+            self.painted_pixels += int(np.count_nonzero(mask))
+            out = image.copy()
+            out[mask > 0] = (0, 255, 0)
+            return out
+
+    first = LogoRegion(20, 20, 30, 30)
+    second = LogoRegion(35, 20, 30, 30)
+    inpainter = CountingInpainter()
+    remover = SmartRemover([first, second], 0, W, H, 1.0, inpainter)
+    frames = [np.full((H, W, 3), 80, np.uint8) for _ in range(3)]
+    for i, frame in enumerate(frames):
+        remover.push(i, frame)
+
+    result = remover.clean(1, frames[1].copy())
+    union_area = 30 * 30 + 30 * 30 - 15 * 30
+    assert inpainter.painted_pixels == union_area
+    assert np.all(result[20:50, 20:65] == (0, 255, 0))
+    assert np.all(result[20:50, 65:80] == 80)
