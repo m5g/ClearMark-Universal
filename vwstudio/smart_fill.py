@@ -72,6 +72,7 @@ class _Track:
         self.crops: dict[int, np.ndarray] = {}
         self.grays: dict[int, np.ndarray] = {}
         self.holes: dict[int, np.ndarray] = {}
+        self.blocked: dict[int, np.ndarray] = {}  # union of all active logo masks in this ROI
         self.motion: dict[int, np.ndarray | None] = {}   # j -> 3x3 mapping roi(j) coords to roi(j+1)
         self.key = None   # (frame index, cleaned roi, transform from key frame to last cleaned frame)
 
@@ -82,11 +83,16 @@ class _Track:
         self.crops[idx] = roi
         self.grays[idx] = _gray(roi)
         self.holes[idx] = frame_mask(roi, self.p) > 0
+
+    def set_blocked(self, idx: int, full_mask: np.ndarray):
+        """Store every active mask in this ROI, then estimate motion with logos excluded."""
+        x0, y0, x1, y1 = self.p["box"]
+        self.blocked[idx] = full_mask[y0:y1, x0:x1] > 0
         if idx - 1 in self.crops:
             self.motion[idx - 1] = self._estimate(idx - 1, idx)
 
     def prune(self, before: int):
-        for d in (self.crops, self.grays, self.holes):
+        for d in (self.crops, self.grays, self.holes, self.blocked):
             for k in [k for k in d if k < before]:
                 del d[k]
         for k in [k for k in self.motion if k < before - 1]:
@@ -96,7 +102,9 @@ class _Track:
     def _estimate(self, a: int, b: int) -> np.ndarray | None:
         """Similarity transform (move/zoom/rotate) of the scenery from frame a to frame b."""
         ga, gb = self.grays[a], self.grays[b]
-        excluded = cv2.dilate((self.holes[a] | self.holes[b]).astype(np.uint8), _disk(6)) > 0
+        blocked_a = self.blocked.get(a, self.holes[a])
+        blocked_b = self.blocked.get(b, self.holes[b])
+        excluded = cv2.dilate((blocked_a | blocked_b).astype(np.uint8), _disk(6)) > 0
         M = None
         pts = cv2.goodFeaturesToTrack(ga, 160, 0.01, 6, mask=(~excluded).astype(np.uint8) * 255)
         if pts is not None and len(pts) >= 8:
@@ -109,7 +117,7 @@ class _Track:
                     M = np.vstack([A, [0, 0, 1]])
         if M is None:
             M = _I3.copy()   # flat area with nothing to track: try "no motion"
-        err = self._align_error(self.crops[a], ~self.holes[a], self.crops[b], ~excluded, M)
+        err = self._align_error(self.crops[a], ~blocked_a, self.crops[b], ~excluded, M)
         return M if err < MAX_ALIGN_ERR * 1.5 else None   # None = scene cut or unusable
 
     @staticmethod
@@ -154,7 +162,9 @@ class _Track:
             return frame
         h, w = hole.shape
         hole_u8 = hole.astype(np.uint8)
-        ring = (cv2.dilate(hole_u8, _disk(10)) > 0) & ~(cv2.dilate(hole_u8, _disk(2)) > 0)
+        blocked = self.blocked.get(idx, self.holes[idx])
+        ring = ((cv2.dilate(hole_u8, _disk(10)) > 0)
+                & ~(cv2.dilate(hole_u8, _disk(2)) > 0) & ~blocked)
         out = roi.copy()
         need = hole.copy()
         self.sources = np.zeros((h, w), np.uint8)   # 1 = other frame, 2 = carried-over generated, 3 = generated
@@ -169,7 +179,9 @@ class _Track:
             M = mats.get(j)
             if M is None or np.hypot(*(M @ centre - centre)[:2]) < 1.0:
                 continue   # cut in between, or the scenery hasn't moved enough to reveal anything
-            valid = cv2.warpAffine((~self.holes[j]).astype(np.uint8), M[:2], (w, h), flags=cv2.INTER_NEAREST) > 0
+            source_blocked = self.blocked.get(j, self.holes[j])
+            valid = cv2.warpAffine((~source_blocked).astype(np.uint8), M[:2], (w, h),
+                                   flags=cv2.INTER_NEAREST) > 0
             cover = int((hole & valid).sum())
             check = ring & valid
             if cover == 0 or check.sum() < 60:
@@ -183,7 +195,7 @@ class _Track:
             candidates.append((cover, -abs(j - idx), warped, valid))
         # Fewest, biggest pieces first: every extra source frame adds a seam.
         candidates.sort(key=lambda c: (c[0], c[1]), reverse=True)
-        known = ~hole
+        known = ~blocked
         for _, _, warped, valid in candidates:
             take = need & valid
             if take.sum() < 25:
@@ -203,7 +215,7 @@ class _Track:
                 warped = cv2.warpAffine(key[1], M[:2], (w, h), flags=cv2.INTER_LINEAR,
                                         borderMode=cv2.BORDER_REPLICATE)
                 covered = cv2.warpAffine(np.ones((h, w), np.uint8), M[:2], (w, h), flags=cv2.INTER_NEAREST) > 0
-                check = ring & covered
+                check = ring & covered & ~blocked
                 if need[~covered].any() or check.sum() < 60:
                     key = None
                 else:
@@ -245,8 +257,20 @@ class SmartRemover:
         self.inpainter = inpainter
 
     def push(self, idx: int, frame: np.ndarray):
+        # Buffer every track first so the shared exclusion mask includes all active
+        # regions, not just whichever track happened to be pushed earlier.
         for tr in self.tracks:
             tr.push(idx, frame)
+        active_union = np.zeros(frame.shape[:2], np.uint8)
+        t = idx / self.fps
+        for tr in self.tracks:
+            if not tr.region.active(t):
+                continue
+            x0, y0, x1, y1 = tr.p["box"]
+            active_union[y0:y1, x0:x1] = cv2.bitwise_or(
+                active_union[y0:y1, x0:x1], tr.holes[idx].astype(np.uint8))
+        for tr in self.tracks:
+            tr.set_blocked(idx, active_union)
 
     def clean(self, idx: int, frame: np.ndarray) -> np.ndarray:
         t = idx / self.fps
