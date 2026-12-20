@@ -173,6 +173,29 @@ def test_multiple_masks_obey_independent_time_ranges():
     assert np.array_equal(at_second[20:60, 20:60], frame[20:60, 20:60])
     assert not np.array_equal(at_second[20:60, 100:140], frame[20:60, 100:140])
 
+def test_smart_remover_clears_generated_cache_when_mask_becomes_inactive():
+    from vwstudio.smart_fill import SmartRemover
+
+    class MarkerInpainter:
+        def inpaint(self, image, mask):
+            out = image.copy()
+            out[mask > 0] = (0, 255, 0)
+            return out
+
+    region = LogoRegion(20, 20, 30, 30, start=0.0, end=1.0)
+    remover = SmartRemover([region], 0, W, H, 1.0, MarkerInpainter())
+    frames = [np.full((H, W, 3), 80, np.uint8) for _ in range(4)]
+    for i, frame in enumerate(frames):
+        remover.push(i, frame)
+
+    remover.clean(0, frames[0].copy())
+    track = remover.tracks[0]
+    assert track.key is not None
+
+    remover.clean(2, frames[2].copy())
+    assert track.key is None
+
+
 def test_smart_remover_respects_independent_mask_time_ranges():
     from vwstudio.smart_fill import SmartRemover
 
