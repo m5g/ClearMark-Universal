@@ -214,8 +214,12 @@ class App(tk.Tk):
         ttk.Button(row, text="Reuse saved boxes", command=self.reuse_regions).pack(side="left", fill="x", expand=True)
         ttk.Button(row, text="Save boxes for next time", command=self.save_regions).pack(
             side="left", fill="x", expand=True, padx=(4, 0))
+        ttk.Button(f, text="Import PNG mask...", command=self.import_mask).pack(fill="x", pady=(5, 0))
 
-        ttk.Label(f, text="Logo areas", style="Head.TLabel").pack(anchor="w", pady=(14, 2))
+        ttk.Label(f, text="Logo areas / masks", style="Head.TLabel").pack(anchor="w", pady=(14, 2))
+        ttk.Label(f, text="Each entry is an independent mask. Set its own active interval with "
+                          "From here / Until here, or use Whole video.",
+                  wraplength=self.px(370), style="Hint.TLabel").pack(anchor="w", pady=(0, 3))
         self.tree = ttk.Treeview(f, columns=("box", "when", "shape"), show="headings", height=6,
                                  selectmode="browse")
         for col, text, w in (("box", "Box (x, y, w x h)", 150), ("when", "When", 110), ("shape", "Shape", 90)):
@@ -821,6 +825,30 @@ class App(tk.Tk):
         self.add_region(LogoRegion(int(left), int(top), int(right - left), int(bottom - top)))
 
     # ------------------------------------------------------------------ region management
+    def import_mask(self):
+        """Import a full-frame black/white PNG as one independent timed removal mask."""
+        if not self.info:
+            messagebox.showinfo("No video", "Open a video before importing a mask.", parent=self)
+            return
+        path = filedialog.askopenfilename(
+            parent=self, title="Import black/white removal mask",
+            filetypes=[("PNG mask", "*.png"), ("All files", "*.*")])
+        if not path:
+            return
+        try:
+            from vwstudio.mask_io import load_png_mask
+            region = load_png_mask(path, self.info.width, self.info.height)
+        except (OSError, ValueError) as e:
+            messagebox.showerror("Could not import mask", str(e), parent=self)
+            return
+        self.regions.append(region)
+        self.selected = len(self.regions) - 1
+        self._refresh_tree()
+        self._invalidate()
+        self.set_status(
+            f"Imported mask '{os.path.basename(path)}'. White pixels will be removed; "
+            "black pixels will be preserved. Set its time range below.")
+
     def add_region(self, region: LogoRegion):
         self.regions.append(region)
         idx = len(self.regions) - 1
