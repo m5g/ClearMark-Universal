@@ -400,15 +400,16 @@ def test_smart_track_stops_temporal_sources_at_scene_cut():
     track = _Track(region, W, H, expand=0)
     before_cut = np.full((H, W, 3), 30, np.uint8)
     after_cut = np.full((H, W, 3), 220, np.uint8)
-    track.push(0, before_cut)
-    track.set_blocked(0, np.zeros((H, W), np.uint8))
-    track.push(1, after_cut)
-    track.set_blocked(1, np.zeros((H, W), np.uint8))
+    for idx, frame in enumerate((before_cut, before_cut, after_cut, after_cut)):
+        track.push(idx, frame)
+        track.set_blocked(idx, np.zeros((H, W), np.uint8))
 
-    # A hard visual discontinuity must invalidate the adjacent-frame motion
-    # transform so generated/background pixels are not carried across shots.
-    assert track.motion[0] is None
-    assert track._transforms_to(1) == {}
+    # A hard visual discontinuity invalidates the link between shots.
+    assert track.motion[1] is None
+    # Frames after the cut may use one another, but must not reach back into
+    # the previous shot through the temporal transform chain.
+    transforms = track._transforms_to(3)
+    assert set(transforms) == {2}
 
 
 def test_smart_tracks_exclude_other_active_masks_from_shared_tracking_sources():
