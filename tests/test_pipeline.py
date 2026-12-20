@@ -351,3 +351,36 @@ def test_logo_remover_inpaints_overlapping_masks_as_one_union(monkeypatch):
     assert int(np.count_nonzero(calls[0])) == expected_union_area
     assert np.all(result[20:60, 20:80] == (0, 255, 0))
     assert np.all(result[20:60, 80:90] == 80)
+
+
+
+def test_smart_track_detects_small_logo_drift_inside_tracking_ring():
+    from vwstudio.logo_removal import prepare_region, frame_mask
+
+    mask = np.full((20, 20), 255, np.uint8)
+    region = LogoRegion(100, 80, 20, 20, mask=mask, polarity=1, strength=0.5)
+    prepared = prepare_region(region, W, H, expand=0, pad=48)
+    frame = np.full((H, W, 3), 40, np.uint8)
+    # The logo has drifted five pixels to the right; its new edge is outside
+    # the static mask but still inside the tracking ring.
+    frame[85:95, 120:125] = 190
+    x0, y0, x1, y1 = prepared["box"]
+    detected = frame_mask(frame[y0:y1, x0:x1], prepared)
+    assert np.all(detected[85 - y0:95 - y0, 120 - x0:125 - x0] > 0)
+    assert detected.shape == prepared["mask"].shape
+
+
+def test_smart_track_stops_temporal_sources_at_scene_cut():
+    from vwstudio.smart_fill import _Track
+
+    region = LogoRegion(100, 80, 20, 20)
+    track = _Track(region, W, H, expand=0)
+    before_cut = np.full((H, W, 3), 30, np.uint8)
+    after_cut = np.full((H, W, 3), 220, np.uint8)
+    track.push(0, before_cut)
+    track.push(1, after_cut)
+
+    # A hard visual discontinuity must invalidate the adjacent-frame motion
+    # transform so generated/background pixels are not carried across shots.
+    assert track.motion[0] is None
+    assert track._transforms_to(1) == {}
