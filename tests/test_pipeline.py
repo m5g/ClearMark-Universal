@@ -85,6 +85,28 @@ def test_removal_reduces_logo(clip, method):
         assert np.mean(after) < fast_err
 
 
+
+def test_smart_preview_uses_export_lookahead_window(monkeypatch, tmp_path):
+    import vwstudio.pipeline as pipeline
+
+    info = VideoInfo(str(tmp_path / "source.mp4"), W, H, FPS, str(FPS), N, N / FPS, None)
+    region = LogoRegion(20, 20, 30, 30)
+    calls = []
+
+    def fake_clean_frame_at(path, regions, expand, idx, fps, frame_count, inpainter, window):
+        calls.append(window)
+        return np.full((H, W, 3), 123, np.uint8)
+
+    monkeypatch.setattr(pipeline, "clean_frame_at", fake_clean_frame_at)
+    processor = Processor(info, [region], "smart", 0, inpainter=object())
+    source = np.full((H, W, 3), 80, np.uint8)
+
+    result = processor.process(source, 1.0, with_watermark=False)
+
+    assert calls == [pipeline.LOOKAHEAD]
+    assert np.all(result == 123)
+
+
 def test_export_with_watermark_and_cover(clip, tmp_path):
     path, _ = clip
     info = probe(path)
