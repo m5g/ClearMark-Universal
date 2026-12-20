@@ -556,6 +556,45 @@ def test_smart_generated_cache_is_rejected_for_small_moving_object(size):
     )
     assert np.all(track.sources[track.holes[1]] == 3)
 
+
+def test_smart_residual_accepts_mild_block_compression_variation():
+    from vwstudio.smart_fill import _residual_is_consistent
+
+    y, x = np.indices((128, 128))
+    candidate = np.stack((80 + (x * 3 + y * 2) % 60,
+                          90 + (x * 2 - y) % 50,
+                          100 + (x + y * 3) % 70), axis=2).astype(np.uint8)
+    hole = np.zeros((128, 128), np.uint8)
+    hole[45:80, 45:80] = 1
+    ring = ((cv2.dilate(hole, np.ones((21, 21), np.uint8)) > 0) &
+            ~(cv2.dilate(hole, np.ones((5, 5), np.uint8)) > 0))
+
+    rng = np.random.default_rng(42)
+    offsets = rng.integers(-8, 9, (17, 17, 1))
+    block_noise = np.repeat(np.repeat(offsets, 8, axis=0), 8, axis=1)[:128, :128]
+    current = np.clip(candidate.astype(np.int16) + block_noise, 0, 255).astype(np.uint8)
+
+    assert _residual_is_consistent(current, candidate, ring, 5.2)
+
+
+def test_smart_residual_rejects_compact_high_contrast_object():
+    from vwstudio.smart_fill import _residual_is_consistent
+
+    y, x = np.indices((128, 128))
+    candidate = np.stack((80 + (x * 3 + y * 2) % 60,
+                          90 + (x * 2 - y) % 50,
+                          100 + (x + y * 3) % 70), axis=2).astype(np.uint8)
+    current = candidate.copy()
+    current[34:38, 55:59] = (220, 20, 20)
+    hole = np.zeros((128, 128), np.uint8)
+    hole[45:80, 45:80] = 1
+    ring = ((cv2.dilate(hole, np.ones((21, 21), np.uint8)) > 0) &
+            ~(cv2.dilate(hole, np.ones((5, 5), np.uint8)) > 0))
+
+    assert not _residual_is_consistent(current, candidate, ring, 5.2)
+
+
+
 def test_smart_generated_cache_is_rejected_when_moving_object_enters_logo_ring():
     from vwstudio.smart_fill import _Track, _I3
 
