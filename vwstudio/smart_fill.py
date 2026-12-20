@@ -138,13 +138,18 @@ class _Track:
         return mats
 
     # -- cleaning
-    def clean(self, idx: int, frame: np.ndarray, t: float, inpainter) -> np.ndarray:
+    def clean(self, idx: int, frame: np.ndarray, t: float, inpainter,
+              exclude_mask: np.ndarray | None = None) -> np.ndarray:
         if idx not in self.crops:
             self.push(idx, frame)
         if not self.region.active(t):
             self.key = None
             return frame
         roi, hole = self.crops[idx], self.holes[idx]
+        if exclude_mask is not None:
+            if exclude_mask.shape != hole.shape:
+                raise ValueError("exclude_mask must match the track ROI dimensions")
+            hole = hole & ~exclude_mask.astype(bool)
         if not hole.any():
             return frame
         h, w = hole.shape
@@ -223,7 +228,10 @@ class _Track:
             self.key = None
 
         x0, y0, x1, y1 = self.p["box"]
-        frame[y0:y1, x0:x1] = out
+        # Only write pixels owned by this track. This prevents a later, overlapping
+        # track from restoring its original ROI over pixels already cleaned by an earlier one.
+        target = frame[y0:y1, x0:x1]
+        target[hole] = out[hole]
         return frame
 
 
@@ -242,8 +250,16 @@ class SmartRemover:
 
     def clean(self, idx: int, frame: np.ndarray) -> np.ndarray:
         t = idx / self.fps
+        # Resolve overlapping active masks as a union in processing order. Each pixel
+        # is assigned to the first active track that covers it and is cleaned only once.
+        processed = np.zeros(frame.shape[:2], dtype=bool)
         for tr in self.tracks:
-            frame = tr.clean(idx, frame, t, self.inpainter)
+            x0, y0, x1, y1 = tr.p["box"]
+            own = tr.holes.get(idx)
+            if own is not None and tr.region.active(t):
+                excluded = processed[y0:y1, x0:x1]
+                frame = tr.clean(idx, frame, t, self.inpainter, excluded)
+                processed[y0:y1, x0:x1] |= own
             tr.prune(idx - LOOKAHEAD)
         return frame
 
