@@ -429,3 +429,25 @@ def test_smart_tracks_exclude_other_active_masks_from_shared_tracking_sources():
     assert np.all(track.blocked[1][20 - y0:50 - y0, 60 - x0:90 - x0])
     # Pixels outside every active mask remain eligible as background.
     assert not track.blocked[1][5 - y0, 5 - x0]
+
+
+
+def test_smart_shared_tracking_mask_respects_other_regions_time_ranges():
+    from vwstudio.smart_fill import SmartRemover
+
+    first = LogoRegion(20, 20, 30, 30, start=0.0, end=3.0)
+    second = LogoRegion(60, 20, 30, 30, start=2.0, end=4.0)
+    remover = SmartRemover([first, second], 0, W, H, 1.0, TeleaInpainter())
+    frame = np.full((H, W, 3), 80, np.uint8)
+
+    remover.push(1, frame)
+    remover.push(2, frame)
+
+    first_track = remover.tracks[0]
+    x0, y0, x1, y1 = first_track.p["box"]
+    second_slice = np.s_[20 - y0:50 - y0, 60 - x0:90 - x0]
+
+    # Before the second region's interval, it must remain available as scenery.
+    assert not first_track.blocked[1][second_slice].any()
+    # Once the second region becomes active, every track must exclude it.
+    assert first_track.blocked[2][second_slice].all()
