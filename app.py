@@ -302,7 +302,7 @@ class App(tk.Tk):
 
         self._scale_row(f, "Edge margin %", v["margin"], 0, 15, "{:.1f}")
         ttk.Label(f, text="Your watermark settings are remembered for next time. Tick "
-                          "'Show result' under the picture to see them.", wraplength=self.px(390),
+                          "Choose RESULT in the preview controls to see them.", wraplength=self.px(390),
                   style="Hint.TLabel").pack(anchor="w", pady=(10, 0))
         for var in v.values():
             var.trace_add("write", lambda *_: self._watermark_changed())
@@ -855,6 +855,7 @@ class App(tk.Tk):
         self.selected = len(self.regions) - 1
         self._refresh_tree()
         self._invalidate()
+        self._set_preview_mode("MASK OVERLAY")
         self.set_status(
             f"Imported mask '{os.path.basename(path)}'. White pixels will be removed; "
             "black pixels will be preserved. Set its time range below.")
@@ -865,6 +866,7 @@ class App(tk.Tk):
         self.selected = idx
         self._refresh_tree()
         self._invalidate()
+        self._set_preview_mode("MASK OVERLAY")
         if not self.auto_shape_var.get():
             self.set_status("Box added - the whole box will be filled in.")
             return
@@ -880,7 +882,7 @@ class App(tk.Tk):
             if refined.mask is None:
                 self.set_status("Box added. No distinct logo shape found inside, so the whole box will be filled.")
             else:
-                self.set_status("Box added. The logo's shape is highlighted in red - tick 'Show result' to check it.")
+                self.set_status("Box added. The logo's shape is highlighted in red; choose RESULT to check the removal.")
         self.run_bg("Finding the logo's shape", work, done)
 
     def auto_detect(self):
@@ -901,10 +903,10 @@ class App(tk.Tk):
             self.regions.extend(new)
             self.selected = len(self.regions) - 1
             self._refresh_tree()
-            self.show_result.set(False)
             self._invalidate()
+            self._set_preview_mode("MASK OVERLAY")
             self.set_status(f"Found {len(new)} logo area(s), highlighted in red. "
-                            "Tick 'Show result' to see them removed.")
+                            "Choose RESULT to see the removal.")
         self.run_bg("Scanning the video for logos", lambda: detect_logos(self._get_samples()), done)
 
     @staticmethod
@@ -991,6 +993,7 @@ class App(tk.Tk):
         self.selected = None
         self._refresh_tree()
         self._invalidate()
+        self._set_preview_mode("MASK OVERLAY")
         self.set_status(f"Applied {len(self.regions)} saved logo box(es).")
 
     # ------------------------------------------------------------------ thumbnail
