@@ -384,3 +384,22 @@ def test_smart_track_stops_temporal_sources_at_scene_cut():
     # transform so generated/background pixels are not carried across shots.
     assert track.motion[0] is None
     assert track._transforms_to(1) == {}
+
+
+def test_smart_tracks_exclude_other_active_masks_from_shared_tracking_sources():
+    from vwstudio.smart_fill import SmartRemover
+
+    first = LogoRegion(20, 20, 30, 30)
+    second = LogoRegion(60, 20, 30, 30)
+    remover = SmartRemover([first, second], 0, W, H, 1.0, TeleaInpainter())
+    frame = np.full((H, W, 3), 80, np.uint8)
+    remover.push(0, frame)
+    remover.push(1, frame)
+
+    track = remover.tracks[0]
+    x0, y0, x1, y1 = track.p["box"]
+    # The second logo lies inside the first track's padded ROI and must be
+    # excluded from feature tracking and candidate background sources.
+    assert np.all(track.blocked[1][20 - y0:50 - y0, 60 - x0:90 - x0])
+    # Pixels outside every active mask remain eligible as background.
+    assert not track.blocked[1][5 - y0, 5 - x0]
