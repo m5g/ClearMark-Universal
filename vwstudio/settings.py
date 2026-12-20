@@ -13,13 +13,19 @@ SETTINGS_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__f
 
 @dataclass
 class ExportSettings:
-    quality: str = "High"           # key of QUALITY
+    codec: str = "x264"                 # x264 (H.264) or x265 (H.265 / HEVC)
+    rate_control: str = "CQP"          # CQP (constant QP) or ABR (average bitrate)
+    qp: int = 19                       # CQP value, 0-51
+    bitrate_kbps: int = 8000            # ABR target bitrate
+    profile: str = "auto"
+    level: str = "auto"
     preset: str = "medium"
     keep_audio: bool = True
     embed_cover: bool = True
     save_thumbnail: bool = True
 
 
+# Retained for migrating older settings files that stored a named CRF quality.
 QUALITY = {"Best (bigger file)": 16, "High": 19, "Balanced": 22, "Small file": 26}
 
 
@@ -49,11 +55,15 @@ def load_settings(path: str = SETTINGS_PATH) -> AppSettings:
     method = data.get("removal_method", "smart")
     if data.get("version", 1) < 2 and method == "inpaint":
         method = "smart"   # "inpaint" was only the old default; move everyone to the better method once
+    export_data = dict(data.get("export") or {})
+    # Migrate the former named quality (CRF) choice to the equivalent CQP value.
+    if "qp" not in export_data and "quality" in export_data:
+        export_data["qp"] = QUALITY.get(export_data.get("quality"), 19)
     try:
         return AppSettings(
             watermark=_merge(WatermarkSettings, data.get("watermark")),
             thumbnail=_merge(ThumbnailSettings, data.get("thumbnail")),
-            export=_merge(ExportSettings, data.get("export")),
+            export=_merge(ExportSettings, export_data),
             removal_method=method,
             removal_expand=int(data.get("removal_expand", 3)),
             auto_shape=bool(data.get("auto_shape", True)),
