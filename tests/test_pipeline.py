@@ -519,3 +519,39 @@ def test_smart_source_validity_erodes_blocked_edges_for_linear_warp():
     assert not safe[8:22, 8:22].any()
     assert safe[5, 5]
 
+
+
+def test_smart_generated_cache_is_rejected_when_moving_object_enters_logo_ring():
+    from vwstudio.smart_fill import SmartRemover, _Track, _I3
+
+    class MarkerInpainter:
+        def inpaint(self, image, mask):
+            out = image.copy()
+            out[mask > 0] = (0, 255, 0)
+            return out
+
+    region = LogoRegion(40, 40, 30, 30)
+    track = _Track(region, W, H, expand=0)
+    before = np.full((H, W, 3), 80, np.uint8)
+    after = before.copy()
+    # A moving object emerges from behind the logo into the surrounding
+    # tracking ring. It is large enough to invalidate the carried patch,
+    # but small enough not to look like a scene cut across the whole ROI.
+    after[30:38, 45:75] = (220, 30, 30)
+
+    track.push(0, before)
+    track.set_blocked(0, np.zeros((H, W), np.uint8))
+    track.push(1, after)
+    track.set_blocked(1, np.zeros((H, W), np.uint8))
+
+    assert track.motion.get(0) is not None
+    x0, y0, x1, y1 = track.p["box"]
+    clean_patch = track.crops[0].copy()
+    track.key = (0, clean_patch, _I3.copy(), np.ones(clean_patch.shape[:2], dtype=bool))
+
+    track.clean(1, after.copy(), 1.0, MarkerInpainter())
+
+    # The cache must not paint over the newly visible object: the hole should
+    # be regenerated instead of being filled from the stale generated patch.
+    assert not np.any(track.sources == 2)
+    assert np.all(track.sources[track.holes[1]] == 3)
