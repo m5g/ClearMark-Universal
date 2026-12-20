@@ -466,7 +466,11 @@ class App(tk.Tk):
         s.watermark = self._watermark_settings()
         s.thumbnail = self._thumbnail_settings()
         for key, var in self.ex_vars.items():
-            setattr(s.export, key, var.get())
+            try:
+                value = var.get()
+            except tk.TclError:
+                value = getattr(s.export, key)
+            setattr(s.export, key, value)
         s.removal_method = self._method_key()
         s.removal_expand = int(self.expand_var.get())
         s.auto_shape = bool(self.auto_shape_var.get())
@@ -1156,15 +1160,9 @@ class App(tk.Tk):
         if os.path.exists(out) and not messagebox.askyesno("Replace file?", f"{os.path.basename(out)} "
                                                            "already exists. Replace it?", parent=self):
             return
-        settings = self._collect_settings()
-        self.save_all_settings()
-        info, processor = self.info, self.make_processor()
-        ex = settings.export
-        need_thumb = ex.embed_cover or ex.save_thumbnail
-        thumb_job = self._thumbnail_job() if need_thumb else None
         try:
-            qp = int(ex.qp)
-            bitrate_kbps = int(ex.bitrate_kbps)
+            qp = int(self.ex_vars["qp"].get())
+            bitrate_kbps = int(self.ex_vars["bitrate_kbps"].get())
         except (TypeError, ValueError, tk.TclError):
             messagebox.showerror("Invalid encoding settings", "Enter a valid CQP value and ABR bitrate.", parent=self)
             return
@@ -1172,6 +1170,12 @@ class App(tk.Tk):
             messagebox.showerror("Invalid encoding settings",
                                  "CQP must be 0–51 and ABR bitrate must be greater than zero.", parent=self)
             return
+        settings = self._collect_settings()
+        self.save_all_settings()
+        info, processor = self.info, self.make_processor()
+        ex = settings.export
+        need_thumb = ex.embed_cover or ex.save_thumbnail
+        thumb_job = self._thumbnail_job() if need_thumb else None
 
         def progress(i, n):
             self.jobs.put(("progress", i, n))
