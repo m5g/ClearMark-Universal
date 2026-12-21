@@ -102,8 +102,12 @@ def export_video(info: VideoInfo, out_path: str, processor: Processor, crf: int 
                  progress: Callable[[int, int], None] | None = None,
                  cancel: threading.Event | None = None, codec: str = "x264",
                  rate_control: str | None = None, qp: int = 19, bitrate_kbps: int = 8000,
-                 profile: str = "auto", level: str = "auto") -> str:
-    """Re-encode every processed frame. rate_control=None preserves the legacy CRF API."""
+                 profile: str = "auto", level: str = "auto",
+                 two_pass: bool = False) -> str:
+    """Export processed frames; ABR can optionally use a genuine two-pass encode."""
+    if two_pass and (rate_control or "").upper() != "ABR":
+        raise ValueError("Two-pass encoding is available only with ABR")
+
     cover_path = None
     if cover is not None:
         fd, cover_path = tempfile.mkstemp(suffix=".jpg")
@@ -111,31 +115,105 @@ def export_video(info: VideoInfo, out_path: str, processor: Processor, crf: int 
         cover.convert("RGB").save(cover_path, quality=92)
 
     tmp_out = out_path + ".part" + os.path.splitext(out_path)[1]
-    writer = VideoWriter(tmp_out, info, crf=crf, preset=preset, keep_audio=keep_audio,
-                         cover_image=cover_path, codec=codec,
-                         rate_control=rate_control or "CRF", qp=qp, bitrate_kbps=bitrate_kbps,
-                         profile=profile, level=level)
+    passlog_prefix = None
+    writers = []
     try:
-        for i, frame in enumerate(processor.frames(), 1):
-            writer.write(frame)
-            if progress and (i % 4 == 0):
-                progress(i, info.frame_count)
+        if two_pass:
+            fd, passlog_prefix = tempfile.mkstemp(prefix="clearmark-pass-", suffix="-stats")
+            os.close(fd)
+            os.remove(passlog_prefix)
+
+            # Pass 1 analyses the exact processed frame stream. Processor.frames()
+            # creates a fresh SmartRemover for each iteration, so pass 2 starts clean.
+            writer = VideoWriter(
+                os.devnull, info, crf=crf, preset=preset, keep_audio=False,
+                codec=codec, rate_control="ABR", qp=qp, bitrate_kbps=bitrate_kbps,
+                profile=profile, level=level, pass_number=1, passlogfile=passlog_prefix)
+            writers.append(writer)
+            first_count = 0
+            try:
+                for frame in processor.frames():
+                    if cancel is not None and cancel.is_set():
+                        raise Cancelled()
+                    writer.write(frame)
+                    first_count += 1
+                    if progress and first_count % 4 == 0:
+                        progress(first_count, max(1, info.frame_count * 2))
+                writer.close()
+            except Exception:
+                if writer.proc.poll() is None:
+                    writer.abort()
+                raise
+            if first_count <= 0:
+                raise RuntimeError("Two-pass analysis produced no frames")
+
             if cancel is not None and cancel.is_set():
-                writer.abort()
                 raise Cancelled()
-        writer.close()
+
+            writer = VideoWriter(
+                tmp_out, info, crf=crf, preset=preset, keep_audio=keep_audio,
+                cover_image=cover_path, codec=codec, rate_control="ABR",
+                qp=qp, bitrate_kbps=bitrate_kbps, profile=profile, level=level,
+                pass_number=2, passlogfile=passlog_prefix)
+            writers.append(writer)
+            second_count = 0
+            try:
+                for frame in processor.frames():
+                    if cancel is not None and cancel.is_set():
+                        raise Cancelled()
+                    writer.write(frame)
+                    second_count += 1
+                    if progress and second_count % 4 == 0:
+                        progress(first_count + second_count, max(1, info.frame_count * 2))
+                writer.close()
+            except Exception:
+                if writer.proc.poll() is None:
+                    writer.abort()
+                raise
+            if second_count != first_count:
+                raise RuntimeError(
+                    f"Two-pass frame count mismatch: analysis={first_count}, encode={second_count}")
+        else:
+            writer = VideoWriter(
+                tmp_out, info, crf=crf, preset=preset, keep_audio=keep_audio,
+                cover_image=cover_path, codec=codec, rate_control=rate_control or "CRF",
+                qp=qp, bitrate_kbps=bitrate_kbps, profile=profile, level=level)
+            writers.append(writer)
+            count = 0
+            try:
+                for frame in processor.frames():
+                    writer.write(frame)
+                    count += 1
+                    if progress and count % 4 == 0:
+                        progress(count, info.frame_count)
+                    if cancel is not None and cancel.is_set():
+                        raise Cancelled()
+                writer.close()
+            except Exception:
+                if writer.proc.poll() is None:
+                    writer.abort()
+                raise
+
+        if cancel is not None and cancel.is_set():
+            raise Cancelled()
         os.replace(tmp_out, out_path)
         if progress:
             progress(info.frame_count, info.frame_count)
         return out_path
-    except Cancelled:
-        raise
     except Exception:
-        if writer.proc.poll() is None:
-            writer.abort()
+        for writer in writers:
+            if writer.proc.poll() is None:
+                writer.abort()
         if os.path.exists(tmp_out):
             os.remove(tmp_out)
         raise
     finally:
         if cover_path and os.path.exists(cover_path):
             os.remove(cover_path)
+        if passlog_prefix:
+            import glob
+            for path in glob.glob(passlog_prefix + "*"):
+                try:
+                    os.remove(path)
+                except OSError:
+                    pass
