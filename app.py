@@ -415,7 +415,7 @@ class App(tk.Tk):
         self._combo_row(f, "Preset", v["preset"], ["ultrafast", "veryfast", "fast", "medium", "slow"])
         ttk.Label(f, text="Slower preset = smaller file at the same rate-control target.",
                   style="Hint.TLabel").pack(anchor="w")
-        ttk.Label(f, text="Profile and Level are passed to FFmpeg. Main10 uses a 10-bit output pixel format.",
+        ttk.Label(f, text="Main10 uses 10-bit output. Explicit levels are checked against frame size and frame rate; Auto lets the encoder choose.",
                   style="Hint.TLabel", wraplength=self.px(390)).pack(anchor="w", pady=(2, 0))
 
         ttk.Checkbutton(f, text="Keep the original audio", variable=v["keep_audio"],
