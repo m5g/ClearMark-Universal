@@ -446,7 +446,7 @@ Commits:
 - `4096a5a071d5270bda566626c99b6e1e46e3f25a` — initial duration/codec/audio target-size matrix.
 - `69e9fcc554749b930c07e252e6333c0e4eca7956` — remove the matrix's ffprobe dependency.
 
-Next: confirm Run 41 executes all eight cases; then extend the matrix to a longer duration and larger target representative of disc presets. Real broadcast footage and full-length exports remain separate validation gates.
+Run 41 confirmed all eight matrix cases. Next: extend x264/x265 validation to longer durations and larger targets representative of disc presets, then validate a real broadcast source. Full-length exports remain a separate gate.
 
 
 ### Extended-duration x264 check and disc-budget projection

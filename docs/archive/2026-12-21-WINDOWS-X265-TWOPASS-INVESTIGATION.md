@@ -1,8 +1,126 @@
-[object Object]
+# Research Archive: Windows x265 Two-Pass Export Failure
 
-## 10. Extended-duration follow-up
+**Date:** 2026-12-21  
+**Project:** ClearMark Universal  
+**Repository:** `m5g/ClearMark-Universal-Work`  
+**Branch:** `feature/mask-preview-multimask`  
+**Scope:** Video Export / Windows x64 / FFmpeg libx265
 
-A separate FFmpeg 7.1.5 harness extended the x264 checks to 30-second and 60-second synthetic clips. Four cases passed the target ceiling:
+## 1. Why this investigation was opened
+
+The Windows-only compatibility workflow for commit `38ee57de44755b4fa270b340af32af2456a00109` completed with:
+
+- 55 passed
+- 1 skipped
+- 1 failed
+
+The failure was isolated to `test_real_ffmpeg_two_pass_smoke_when_encoder_available[x265-libx265]`. The real x264 two-pass smoke test passed. The target-size/audio integration coverage passed; the PCM-to-AAC integration case was skipped because the CI environment did not provide the required ffprobe capability.
+
+## 2. Confirmed root cause
+
+The x265 two-pass writer supplied a temporary stats prefix as an absolute Windows path inside the native x265 parameter string:
+
+`pass=1:stats=C:\\Users\\...\\clearmark-pass-...-stats`
+
+x265 uses colon characters to separate parameters. The drive-letter colon was therefore parsed as a parameter delimiter and libx265 rejected the option. FFmpeg exited during encoder initialization; writing the first frame then surfaced as BrokenPipeError.
+
+This diagnosis is based on the actual Windows Actions log, not a synthetic reproduction.
+
+## 3. Corrective design
+
+The implementation now:
+
+1. Resolves the pass-log prefix to an absolute path in Python.
+2. Sets the FFmpeg subprocess working directory to the stats file's parent directory.
+3. Supplies only the stats basename to x265:
+   - pass 1: `pass=1:stats=<basename>`
+   - pass 2: `pass=2:stats=<basename>`
+4. Normalizes media input, cover-image, and final output paths to absolute paths when the subprocess working directory changes.
+5. Preserves stdin (`-`) and the OS null muxer path.
+
+This avoids putting a Windows drive-letter colon into x265's colon-delimited parameter syntax without changing the two-pass encoding model.
+
+## 4. Regression coverage
+
+The command-construction test verifies:
+
+- both x265 pass parameter strings use the relative stats basename;
+- both subprocesses receive the stats directory as `cwd`;
+- the existing pass-one null-muxer and no-audio behavior remains intact.
+
+The Windows real-FFmpeg smoke test was subsequently green in Run 39 (commit `81f479ccf249382af7ab5debd26aad290d9c4d37`): **56 passed, 1 skipped** on Windows x64 / Python 3.12, including the actual libx265 two-pass export.
+
+## 5. Related export validation findings
+
+The same validation cycle exercised the target-size/audio work:
+
+- target-size budget arithmetic, invalid budgets, audio fallback, settings migration, and CLI parsing passed;
+- AAC in MP4 was budgeted as copied audio using its probed bitrate;
+- PCM and FLAC destined for MP4 were budgeted at the AAC fallback rate of 192 kb/s;
+- PCM in MKV was budgeted as copied audio using its source bitrate;
+- unknown copied AAC bitrate used the documented 256 kb/s estimate;
+- output extension, rather than source extension, determines the audio-copy/transcode policy;
+- the real target-size audio test passed in the Windows run.
+
+Earlier focused FFmpeg 7.1.5 checks in the assistant Linux environment confirmed PCM MOV to AAC MP4 transcoding and compatible AAC MP4 audio copying in two-pass exports. Those checks were manual command-line smoke tests, not a complete project pytest run.
+
+## 6. Commits
+
+- `731c251cc03eaf14fc8bcc4b33c25ea7aa0b665a` — use a relative x265 stats path on Windows.
+- `e5a821706cce73c3db41b53996ac68760b414421` — preserve stdin while normalizing paths for the changed working directory.
+- `81f479ccf249382af7ab5debd26aad290d9c4d37` — fix the regression test to capture subprocess kwargs and verify both working directories.
+
+## 7. Initial remaining validation
+
+The original remaining checks were:
+1. Confirm the new Windows x64 CI run passes, including the real libx265 two-pass smoke test.
+2. Inspect output metadata and decoded frame count for both encoders.
+3. Continue target-size deviation testing across short/medium/long durations, x264/x265, and copied/transcoded audio.
+4. Keep GUI interaction, long-form broadcast footage, and GPU provider benchmarking as separate outstanding roadmap items.
+
+## 8. Scope and safety conclusion
+
+This was a narrow platform-compatibility defect in the export path. It does not justify expanding the project into general motion analysis, changing SmartRemover's source-selection policy, or modifying mask behavior. The private work branch remains the only development target; the public fork and `main` remain untouched.
+
+## 9. Subsequent validation: x265 fix and target-size matrix
+
+### Windows x265 regression gate
+
+Run 39 on commit `81f479ccf249382af7ab5debd26aad290d9c4d37` passed on Windows x64 / Python 3.12: **56 passed, 1 skipped**. Both real FFmpeg two-pass smoke tests passed, including libx265, and the command test verified the working directory for both x265 passes.
+
+### Target-size matrix
+
+The first matrix commit (`4096a5a071d5270bda566626c99b6e1e46e3f25a`) produced Run 40 with **56 passed, 9 skipped**. The eight matrix tests skipped because they unnecessarily required ffprobe, which is not included in the Windows runner's FFmpeg package. The test was corrected in `69e9fcc554749b930c07e252e6333c0e4eca7956`: known synthetic VideoInfo is now constructed directly, and FFmpeg itself decodes the output audio and confirms the AAC stream without ffprobe.
+
+Run 41 on commit `69e9fcc554749b930c07e252e6333c0e4eca7956` passed: **64 passed, 1 skipped in 36.54 seconds**. All eight real VideoWriter/two-pass matrix cases passed on Windows:
+
+- x264 and x265;
+- 6-second and 12-second synthetic sources;
+- compatible AAC copied into MP4;
+- PCM s16le in MOV transcoded to AAC in MP4.
+
+The remaining skipped case is the older dedicated PCM integration test that still requires ffprobe. The eight-case matrix independently verifies the same PCM-to-AAC path without ffprobe.
+
+### Independent Linux FFmpeg 7.1.5 measurements
+
+A separate command-level harness in the assistant Linux environment also passed all eight scenarios. The observed output sizes were:
+
+| Codec | Duration | Audio | Target | Actual | Target used |
+|---|---:|---|---:|---:|---:|
+| x264 | 6 s | AAC copy | 8 MB | 6.07 MB | 75.8% |
+| x264 | 6 s | PCM → AAC | 8 MB | 6.04 MB | 75.5% |
+| x264 | 12 s | AAC copy | 12 MB | 9.31 MB | 77.6% |
+| x264 | 12 s | PCM → AAC | 12 MB | 9.20 MB | 76.7% |
+| x265 | 6 s | AAC copy | 8 MB | 6.58 MB | 82.2% |
+| x265 | 6 s | PCM → AAC | 8 MB | 6.51 MB | 81.4% |
+| x265 | 12 s | AAC copy | 12 MB | 10.38 MB | 86.5% |
+| x265 | 12 s | PCM → AAC | 12 MB | 10.18 MB | 84.9% |
+
+All outputs stayed below the requested ceiling. The 1 MB fixed reserve is proportionally significant for these small synthetic targets, so they intentionally under-fill the budget. This is safe-budget validation, not a byte-exact size claim. On disc-sized targets the fixed reserve is proportionally much smaller.
+
+### Extended-duration x264 follow-up
+
+A separate FFmpeg 7.1.5 harness extended x264 checks to 30-second and 60-second synthetic clips. Four cases passed the target ceiling:
 
 | Duration | Audio path | Target | Actual | Target used |
 |---:|---|---:|---:|---:|
@@ -20,3 +138,10 @@ For a 64-minute source, the current budget formula projects these approximate vi
 - BDR25: 47.90 Mb/s with 192 kb/s audio; 47.84 Mb/s with 256 kb/s audio.
 
 These are calculations, not measured disc-sized exports. A real 64-minute export is still required to validate the complete application path, actual output size, and content-dependent rate-control behavior.
+
+## 10. Remaining work
+
+- Extend long-duration x265 validation using a controlled, less expensive fixture.
+- Validate a real long-form source with variable-complexity content and the actual GUI export path.
+- Measure real DVD5/DVD9/BDR25 target-size behavior on a representative long source.
+- Keep GPU acceleration/provider benchmarking separate from export-size validation.
