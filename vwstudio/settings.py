@@ -17,6 +17,8 @@ class ExportSettings:
     rate_control: str = "CQP"          # CQP (constant QP) or ABR (average bitrate)
     qp: int = 19                       # CQP value, 0-51
     bitrate_kbps: int = 8000            # ABR target bitrate
+    target_size_mode: str = "off"       # off, DVD5, DVD9, BDR25, custom
+    target_size_mb: float = 4480.0      # decimal MB; used by custom mode
     profile: str = "auto"
     level: str = "auto"
     preset: str = "medium"
