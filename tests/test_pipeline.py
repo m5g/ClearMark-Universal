@@ -956,27 +956,25 @@ def test_target_size_two_pass_export_accounts_for_real_audio_and_file_size(tmp_p
     source = str(tmp_path / "source-with-audio.mp4")
     generated = subprocess.run(
         [ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
-         "-f", "lavfi", "-i", "testsrc2=size=64x64:rate=24:duration=12",
+         "-f", "lavfi", "-i", "testsrc2=size=640x360:rate=24:duration=12",
          "-f", "lavfi", "-i", "sine=frequency=997:sample_rate=48000:duration=12",
          "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
          "-c:a", "aac", "-b:a", "128k", "-shortest", source],
         capture_output=True, text=True, timeout=60)
     assert generated.returncode == 0, generated.stderr
 
-    info = VideoInfo(source, 64, 64, 24.0, "24/1", 288, 12.0, "aac", 128)
+    info = VideoInfo(source, 640, 360, 24.0, "24/1", 288, 12.0, "aac", 128)
     budget = calculate_target_video_bitrate(info, 12.0)
     assert budget.audio_bitrate_kbps == 128
     assert budget.video_bitrate_kbps > 0
 
     class SyntheticProcessor:
         def frames(self):
-            yy, xx = np.mgrid[:64, :64]
+            yy, xx = np.mgrid[:360, :640]
             for index in range(info.frame_count):
                 shift = index % 32
-                frame = np.empty((64, 64, 3), dtype=np.uint8)
-                frame[:, :, 0] = (xx * 3 + shift * 5) % 256
-                frame[:, :, 1] = (yy * 4 + shift * 7) % 256
-                frame[:, :, 2] = ((xx + yy) * 2 + shift * 11) % 256
+                frame = np.random.default_rng(index).integers(
+                    0, 256, size=(360, 640, 3), dtype=np.uint8)
                 yield frame
 
     output = str(tmp_path / "target-sized.mp4")
