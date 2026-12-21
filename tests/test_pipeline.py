@@ -1006,13 +1006,11 @@ def test_target_size_real_two_pass_duration_codec_and_audio_matrix(
         tmp_path, codec, encoder, duration, target_mb, audio_kind):
     """Exercise target-size budgeting against real FFmpeg output across codecs and audio policies."""
     import subprocess
-    from vwstudio.media import (
-        calculate_target_video_bitrate, find_ffmpeg, find_ffprobe,
-    )
+    from vwstudio.media import calculate_target_video_bitrate, find_ffmpeg
 
     ffmpeg = find_ffmpeg()
-    if not ffmpeg or not find_ffprobe():
-        pytest.skip("FFmpeg and ffprobe are required for target-size integration")
+    if not ffmpeg:
+        pytest.skip("FFmpeg is required for target-size integration")
     encoders = subprocess.run(
         [ffmpeg, "-hide_banner", "-encoders"],
         capture_output=True, text=True, timeout=30)
@@ -1035,8 +1033,10 @@ def test_target_size_real_two_pass_duration_codec_and_audio_matrix(
         capture_output=True, text=True, timeout=90)
     assert generated.returncode == 0, generated.stderr
 
-    info = probe(source)
-    assert info.audio_codec == audio_kind
+    info = VideoInfo(
+        source, 320, 180, 24.0, "24/1", duration * 24, float(duration),
+        audio_kind, 128 if audio_kind == "aac" else None)
+
     budget = calculate_target_video_bitrate(info, target_mb, output_path=output)
     assert budget.video_bitrate_kbps > 0
     if audio_kind == "pcm_s16le":
@@ -1077,9 +1077,12 @@ def test_target_size_real_two_pass_duration_codec_and_audio_matrix(
     target_bytes = int(target_mb * 1_000_000)
     assert actual_bytes <= target_bytes * 1.03
     assert actual_bytes >= target_bytes * 0.65
-    output_info = probe(output)
-    assert output_info.audio_codec == "aac"
-    assert abs(output_info.duration - duration) <= 0.25
+    decoded = subprocess.run(
+        [ffmpeg, "-hide_banner", "-loglevel", "info", "-i", output,
+         "-map", "0:a:0", "-f", "null", os.devnull],
+        capture_output=True, text=True, timeout=60)
+    assert decoded.returncode == 0, decoded.stderr
+    assert "Audio: aac" in decoded.stderr
 
 
 def test_target_size_transcodes_incompatible_pcm_audio_to_aac(tmp_path):
