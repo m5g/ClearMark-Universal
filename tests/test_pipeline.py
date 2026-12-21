@@ -454,8 +454,9 @@ def test_real_h264_output_respects_level_41_dpb_at_1080p30(tmp_path):
         6 + trace_value("bit_rate_scale"))
     hrd_cpb = (trace_value("cpb_size_value_minus1[0]") + 1) << (
         4 + trace_value("cpb_size_scale"))
-    assert hrd_bitrate == 62_500_000  # High-profile Level 4.1 MaxBR
-    assert hrd_cpb == 78_125_000      # High-profile Level 4.1 MaxCPB
+    # HRD scale fields quantize these limits to the nearest representable value.
+    assert abs(hrd_bitrate - 62_500_000) <= 64  # High-profile Level 4.1 MaxBR
+    assert abs(hrd_cpb - 78_125_000) <= 64      # High-profile Level 4.1 MaxCPB
 
 
 @pytest.mark.parametrize(("tier", "expected_flag"), [("auto", "1"), ("main", "0")])
