@@ -145,3 +145,20 @@ These are calculations, not measured disc-sized exports. A real 64-minute export
 - Validate a real long-form source with variable-complexity content and the actual GUI export path.
 - Measure real DVD5/DVD9/BDR25 target-size behavior on a representative long source.
 - Keep GPU acceleration/provider benchmarking separate from export-size validation.
+
+
+### Controlled longer-duration x265 follow-up (2026-12-21)
+
+A deterministic low-complexity FFmpeg `testsrc2` fixture was used to make longer x265 two-pass checks cheaper. Three cases completed on Linux / FFmpeg 7.1.5:
+
+| Duration | Audio path | Target | Actual | Target used |
+|---:|---|---:|---:|---:|
+| 30 s | AAC copy | 32 MB | 9.29 MB | 29.0% |
+| 30 s | PCM → AAC | 32 MB | 9.34 MB | 29.2% |
+| 60 s | AAC copy | 64 MB | 18.60 MB | 29.1% |
+
+Both passes completed in these cases, output audio was AAC, and all outputs stayed under the target ceiling. The 60-second PCM → AAC case completed pass 1 but pass 2 did not finish before the overall five-minute execution limit; it is not counted as a pass. No encoder failure was established.
+
+Because `testsrc2` is low-complexity, x265 did not need the full bitrate budget. The result reinforces that target-size mode is a ceiling/budget, not a byte-exact size filler. It is not a representative target-utilization benchmark. Next validation should use a controlled higher-detail/noisy fixture and then real long-form footage.
+
+Documentation-only Windows workflow Run 46 completed successfully on commit `ebe89eaea8cba3f861394c94e1cf27bc95f7840f`. The latest code-bearing Windows gate remains Run 41 (64 passed, 1 skipped).
