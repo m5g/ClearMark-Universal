@@ -762,10 +762,16 @@ def test_two_pass_writer_commands_separate_analysis_from_final_mux(
 
     analysis, final = commands
     assert encoder in analysis and encoder in final
-    assert analysis[analysis.index("-pass") + 1] == "1"
-    assert final[final.index("-pass") + 1] == "2"
-    assert analysis[analysis.index("-passlogfile") + 1] == stats
-    assert final[final.index("-passlogfile") + 1] == stats
+    if codec == "x264":
+        assert analysis[analysis.index("-pass") + 1] == "1"
+        assert final[final.index("-pass") + 1] == "2"
+        assert analysis[analysis.index("-passlogfile") + 1] == stats
+        assert final[final.index("-passlogfile") + 1] == stats
+    else:
+        analysis_params = analysis[analysis.index("-x265-params") + 1]
+        final_params = final[final.index("-x265-params") + 1]
+        assert f"pass=1:stats={stats}" == analysis_params
+        assert f"pass=2:stats={stats}" == final_params
     assert "-an" in analysis
     assert "-f" in analysis and analysis[analysis.index("-f") + 1] == "null"
     assert analysis[-1] == os.devnull
