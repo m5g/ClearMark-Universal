@@ -203,6 +203,20 @@ def sample_frames(info: VideoInfo, count: int = 32, start: float | None = None,
     return times, frames
 
 
+SUPPORTED_OUTPUT_EXTENSIONS = frozenset({".mp4", ".m4v", ".mov", ".mkv"})
+
+
+def validate_output_container(output_path: str) -> str:
+    """Validate the muxer/container selected by the output filename."""
+    ext = os.path.splitext(os.fspath(output_path))[1].lower()
+    if ext not in SUPPORTED_OUTPUT_EXTENSIONS:
+        shown = ext if ext else "(no extension)"
+        raise ValueError(
+            f"Unsupported output format: {shown}. Choose MP4, M4V, MOV or MKV."
+        )
+    return ext
+
+
 class VideoWriter:
     """Pipes BGR frames into ffmpeg (x264 or x265), copying audio and an optional cover image."""
 
@@ -221,6 +235,7 @@ class VideoWriter:
             raise RuntimeError("ffmpeg was not found. Install it (winget install ffmpeg) "
                                "or run: pip install imageio-ffmpeg")
         self.out_path = out_path
+        validate_output_container(out_path)
         if pass_number not in (None, 1, 2):
             raise ValueError("Pass number must be 1 or 2")
         if pass_number is not None and not passlogfile:
