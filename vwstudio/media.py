@@ -218,12 +218,18 @@ class VideoWriter:
     def __init__(self, out_path: str, info: VideoInfo, crf: int = 20, preset: str = "medium",
                  keep_audio: bool = True, cover_image: str | None = None, codec: str = "x264",
                  rate_control: str = "CRF", qp: int = 19, bitrate_kbps: int = 8000,
-                 profile: str = "auto", level: str = "auto"):
+                 profile: str = "auto", level: str = "auto",
+                 pass_number: int | None = None, passlogfile: str | None = None):
         ffmpeg = find_ffmpeg()
         if not ffmpeg:
             raise RuntimeError("ffmpeg was not found. Install it (winget install ffmpeg) "
                                "or run: pip install imageio-ffmpeg")
         self.out_path = out_path
+        if pass_number not in (None, 1, 2):
+            raise ValueError("Pass number must be 1 or 2")
+        if pass_number is not None and not passlogfile:
+            raise ValueError("Two-pass encoding requires a pass-log path")
+        self.pass_number = pass_number
         codec = str(codec).lower()
         rate_control = str(rate_control).upper()
         if codec not in ("x264", "x265"):
@@ -243,11 +249,11 @@ class VideoWriter:
                "-r", info.fps_str, "-i", "-"]
         inputs = 1
         audio_in = None
-        if keep_audio and info.has_audio:
+        if keep_audio and info.has_audio and pass_number != 1:
             cmd += ["-i", info.path]
             audio_in, inputs = inputs, inputs + 1
         cover_in = None
-        if cover_image and ext in (".mp4", ".m4v", ".mov", ".mkv"):
+        if pass_number != 1 and cover_image and ext in (".mp4", ".m4v", ".mov", ".mkv"):
             cmd += ["-i", cover_image]
             cover_in = inputs
 
@@ -261,6 +267,8 @@ class VideoWriter:
         cmd += ["-c:v:0", encoder, "-preset", preset]
         if rate_control == "ABR":
             cmd += ["-b:v:0", f"{int(bitrate_kbps)}k"]
+            if pass_number is not None:
+                cmd += ["-pass", str(pass_number), "-passlogfile", passlogfile]
         elif rate_control == "CQP":
             if codec == "x264":
                 cmd += ["-qp", str(int(qp))]
@@ -275,6 +283,8 @@ class VideoWriter:
         cmd += ["-pix_fmt:v:0", pix_fmt]
         if codec == "x265" and ext in (".mp4", ".m4v", ".mov"):
             cmd += ["-tag:v:0", "hvc1"]
+        if pass_number == 1:
+            cmd += ["-an", "-f", "null", os.devnull]
         if audio_in is not None:
             allowed = self._COPYABLE_AUDIO.get(ext, set())
             if allowed is None or info.audio_codec in allowed:
@@ -283,9 +293,10 @@ class VideoWriter:
                 cmd += ["-c:a", "aac", "-b:a", "192k"]
         if cover_in is not None:
             cmd += ["-c:v:1", "mjpeg", "-disposition:v:1", "attached_pic"]
-        if ext in (".mp4", ".m4v", ".mov"):
-            cmd += ["-movflags", "+faststart"]
-        cmd.append(out_path)
+        if pass_number != 1:
+            if ext in (".mp4", ".m4v", ".mov"):
+                cmd += ["-movflags", "+faststart"]
+            cmd.append(out_path)
 
         self._log = tempfile.TemporaryFile()
         self.proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
