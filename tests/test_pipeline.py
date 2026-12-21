@@ -405,6 +405,47 @@ def test_x265_tier_policy_is_explicit_in_encoder_parameters(
     writer._log.close()
 
 
+def test_real_h264_output_respects_level_41_dpb_at_1080p30(tmp_path):
+    """Check the tight Level 4.1 DPB boundary in the actual H.264 SPS."""
+    import re
+    import subprocess
+    from vwstudio.media import find_ffmpeg
+
+    ffmpeg = find_ffmpeg()
+    if not ffmpeg:
+        pytest.skip("FFmpeg is not installed")
+    available = subprocess.run(
+        [ffmpeg, "-hide_banner", "-encoders"],
+        capture_output=True, text=True, timeout=30)
+    if "libx264" not in (available.stdout + available.stderr):
+        pytest.skip("libx264 is not available in this FFmpeg build")
+
+    info = VideoInfo(str(tmp_path / "source.mp4"), 1920, 1080, 30.0, "30/1", 4, 4 / 30, None)
+    output = str(tmp_path / "h264-level41-1080p.mp4")
+    writer = VideoWriter(
+        output, info, codec="x264", preset="slow", rate_control="ABR",
+        bitrate_kbps=6000, profile="high", level="4.1", keep_audio=False)
+    try:
+        rng = np.random.default_rng(20261221)
+        for _ in range(info.frame_count):
+            writer.write(rng.integers(0, 256, (info.height, info.width, 3), dtype=np.uint8))
+        writer.close()
+    except Exception:
+        writer.abort()
+        raise
+
+    trace = subprocess.run(
+        [ffmpeg, "-hide_banner", "-loglevel", "info", "-i", output,
+         "-c:v", "copy", "-bsf:v", "trace_headers", "-f", "null", os.devnull],
+        capture_output=True, text=True, timeout=45)
+    assert trace.returncode == 0, trace.stderr
+    level_ids = re.findall(r"level_idc\\s+[01]{8} = (\\d+)", trace.stderr)
+    dpb_frames = re.findall(r"max_dec_frame_buffering\\s+[01]+ = (\\d+)", trace.stderr)
+    assert level_ids and all(value == "41" for value in level_ids[:2]), trace.stderr
+    assert dpb_frames and all(int(value) <= 4 for value in dpb_frames), trace.stderr
+    assert re.search(r"nal_hrd_parameters_present_flag\\s+\\d+ = 1", trace.stderr), trace.stderr
+
+
 @pytest.mark.parametrize(("tier", "expected_flag"), [("auto", "1"), ("main", "0")])
 def test_real_x265_output_signals_selected_tier_and_level(tmp_path, tier, expected_flag):
     """Inspect VPS profile-tier-level fields from the actual HEVC bitstream."""
