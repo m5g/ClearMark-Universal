@@ -1160,7 +1160,8 @@ class App(tk.Tk):
                     if self.info:
                         from vwstudio.media import calculate_target_video_bitrate
                         budget = calculate_target_video_bitrate(
-                            self.info, size_mb, self.ex_vars["keep_audio"].get())
+                            self.info, size_mb, self.ex_vars["keep_audio"].get(),
+                            output_path=self.out_var.get() or self.info.path)
                         target = f"{size_mb:g} MB · video {budget.video_bitrate_kbps} kb/s"
                         if budget.audio_bitrate_estimated:
                             target += " (audio bitrate estimated)"
@@ -1218,7 +1219,8 @@ class App(tk.Tk):
                 target_size_mb = (target_sizes[target_mode] if target_mode in target_sizes
                                   else float(self.ex_vars["target_size_mb"].get()))
                 bitrate_kbps = calculate_target_video_bitrate(
-                    self.info, target_size_mb, self.ex_vars["keep_audio"].get()).video_bitrate_kbps
+                    self.info, target_size_mb, self.ex_vars["keep_audio"].get(),
+                    output_path=out).video_bitrate_kbps
         except (TypeError, ValueError, tk.TclError) as e:
             messagebox.showerror("Invalid encoding settings", str(e) or
                                  "Enter a valid CQP value, ABR bitrate and target size.", parent=self)
