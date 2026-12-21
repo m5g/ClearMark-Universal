@@ -991,6 +991,53 @@ def test_target_size_two_pass_export_accounts_for_real_audio_and_file_size(tmp_p
         capture_output=True, text=True, timeout=30)
     assert audio_decode.returncode == 0, audio_decode.stderr
 
+def test_target_size_transcodes_incompatible_pcm_audio_to_aac(tmp_path):
+    import subprocess
+    from vwstudio.media import calculate_target_video_bitrate, find_ffmpeg
+
+    ffmpeg = find_ffmpeg()
+    if not ffmpeg:
+        pytest.skip("FFmpeg is not installed")
+    encoders = subprocess.run(
+        [ffmpeg, "-hide_banner", "-encoders"],
+        capture_output=True, text=True, timeout=30)
+    if "libx264" not in (encoders.stdout + encoders.stderr):
+        pytest.skip("libx264 is not available in this FFmpeg build")
+
+    source = str(tmp_path / "pcm-source.mov")
+    generated = subprocess.run(
+        [ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
+         "-f", "lavfi", "-i", "testsrc2=size=320x240:rate=24:duration=6",
+         "-f", "lavfi", "-i", "sine=frequency=997:sample_rate=48000:duration=6",
+         "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
+         "-c:a", "pcm_s16le", "-shortest", source],
+        capture_output=True, text=True, timeout=60)
+    assert generated.returncode == 0, generated.stderr
+
+    info = probe(source)
+    assert info.audio_codec == "pcm_s16le"
+    target_mb = 3.0
+    output = str(tmp_path / "pcm-to-aac.mp4")
+    budget = calculate_target_video_bitrate(info, target_mb, output_path=output)
+    assert budget.audio_bitrate_kbps == 192
+    assert not budget.audio_bitrate_estimated
+
+    class SyntheticProcessor:
+        def frames(self):
+            for index in range(info.frame_count):
+                frame = np.random.default_rng(index).integers(
+                    0, 256, size=(info.height, info.width, 3), dtype=np.uint8)
+                yield frame
+
+    export_video(info, output, SyntheticProcessor(), codec="x264",
+                 rate_control="ABR", bitrate_kbps=budget.video_bitrate_kbps,
+                 preset="ultrafast", keep_audio=True, two_pass=True)
+
+    output_info = probe(output)
+    assert output_info.audio_codec == "aac"
+    assert os.path.getsize(output) <= int(target_mb * 1_000_000 * 1.02)
+
+
 @pytest.mark.parametrize(
     "source_codec,source_bitrate,output_name,expected,estimated",
     [
