@@ -1,0 +1,274 @@
+# ClearMark Universal — Development Notes, Decisions & Roadmap
+
+> Working notes for the private development fork. This document preserves product decisions, implementation history, known limitations, and research directions so work can resume without relying on chat history.
+>
+> **Working repository:** `m5g/ClearMark-Universal-Work`  
+> **Working branch:** `feature/mask-preview-multimask`  
+> **Do not push experimental work to `main` or the public fork without explicit approval.**
+
+Last consolidated: 2026-12-21.
+
+---
+
+## 1. Product goal and scope
+
+ClearMark's central job is to remove logos/watermarks inside user-defined masks and reconstruct the obscured picture as naturally as possible.
+
+The priority is **video-consistent inpainting**, not general video stabilization, video enhancement, or a standalone scene-analysis product.
+
+All motion analysis exists only to improve one task: decide whether pixels from another frame are safe to use when reconstructing a masked region. A wrong temporal source can copy a moving person/object into the fill, create ghosts, or cause flicker. When source confidence is insufficient, the safe fallback is to reject that source and use another source or inpainting.
+
+Target quality:
+- no visible logo remnants, including semi-transparent edges;
+- no copied moving objects or duplicated details;
+- minimal seams and brightness mismatch;
+- temporal consistency without flicker;
+- preserve original audio unless the user explicitly chooses otherwise;
+- allow long exports even if quality-first processing takes time.
+
+The motivating use case discussed by the project owner is removing a semi-transparent TV-channel logo from a long recording (approximately 1920×1456, 25 FPS, about 64 minutes, with audio). This is a quality and robustness target, not a claim that the current implementation has already been validated on that recording.
+
+## 2. Current working model
+
+The removal pipeline has two complementary sources of reconstructed pixels:
+
+1. **Temporal background recovery:** align neighbouring frames and copy pixels that are visible outside the mask in those frames.
+2. **Inpainting:** fill pixels that remain unavailable from temporal sources.
+
+Temporal recovery must be conservative. It is better to inpaint a region than to use a questionable source containing a moving object, another logo, a scene-cut mismatch, or pixels contaminated by another active mask.
+
+The existing project describes LaMa ONNX as its AI fill model. This is neural inpainting, but the current SmartRemover's temporal source selection and generated-cache logic should not be described as a fully generative video model. A future model integration may improve reconstruction, but it must preserve temporal consistency and run within a practical local workflow.
+
+## 3. Product decisions and requested options
+
+### 3.1 Multi-Mask
+
+Required behaviour:
+- multiple independent masks/regions in one video;
+- each mask has its own active time interval;
+- masks can overlap in space and time;
+- imported full-frame PNG masks use exact video-frame dimensions (no silent stretching);
+- white pixels mean remove; black pixels mean preserve;
+- alpha is considered for RGBA imports;
+- the preview overlay shows only masks active at the current timestamp;
+- adding/importing/reusing masks should make MASK OVERLAY immediately visible;
+- preview modes: ORIGINAL, MASK OVERLAY, RESULT.
+
+Overlap rule:
+- overlapping pixels must be processed only once per frame;
+- one track must not overwrite another track's already-cleaned pixels;
+- one mask's logo pixels must never become another mask's temporal source;
+- active-mask blocking must respect each region's own time interval.
+
+### 3.2 Video Export — codec and rate control
+
+The working branch has an initial implementation of:
+- x264 / H.264 and x265 / HEVC selection;
+- CQP and ABR rate-control modes;
+- QP and bitrate fields;
+- profile, level, and encoder preset;
+- preservation/copying of compatible original audio, with AAC fallback where required;
+- CLI flags for codec and encoder parameters;
+- settings migration from older quality settings.
+
+This implementation is **not yet fully validated**. Local GUI operation, actual FFmpeg encodes, profile/level compatibility across FFmpeg builds, audio/container combinations, and round-trip settings behaviour still require verification. Do not mark the feature fully tested until those checks have actually run.
+
+### 3.3 Video Export — target output file size (required; still to implement/verify)
+
+The user explicitly requested a target final file size in addition to codec settings.
+
+Required choices:
+- **Custom:** user enters a target size.
+- **DVD5:** 4480 MB.
+- **DVD9:** 8150 MB.
+- **BDR25:** 23800 MB.
+
+The selected target must affect the encoding calculation, not merely appear as a label.
+
+Implementation requirements:
+- calculate the video bitrate budget from target total size, duration, and audio bitrate/size;
+- reserve space for audio, container overhead, metadata, muxing overhead, and a safety margin;
+- do not allocate the entire target to video;
+- expose/define the size unit consistently (the preset values above are the agreed displayed values in MB);
+- validate impossible combinations (very short/long duration, low target size, high audio bitrate, codec limits);
+- report estimated final size and the selected target in the UI;
+- handle variable frame rate and duration carefully;
+- if exact size cannot be guaranteed, communicate that it is an estimate and leave a reasonable margin.
+
+**Two-pass ABR** is the preferred mode when the user requests a target size, because it generally gives more predictable size allocation than single-pass ABR. Keep CQP available for quality-first export where exact size is not the goal. Define how target-size mode interacts with user-selected codec/profile/preset and audio preservation. Do not silently lower or discard audio to hit the target.
+
+Open design questions to resolve during implementation:
+- whether target-size mode automatically selects 2-pass ABR or asks the user;
+- whether the target applies to the complete output file (recommended) or video stream only (not recommended);
+- how to estimate/cap audio when the original audio is copied;
+- how to handle containers/codecs where stream copy or muxing overhead differs;
+- whether the UI should show both target size and estimated video bitrate before export.
+
+### 3.4 GPU acceleration (roadmap)
+
+GPU acceleration is desired, but the design must not be NVIDIA-only.
+
+Investigate ONNX Runtime execution providers and a capability-based selection strategy, including CUDA and DirectML where supported. CPU must remain a working fallback. Detect provider availability at runtime; do not assume a GPU provider is installed. Benchmark actual end-to-end inpainting, memory use, and quality. The owner's current development PC has an NVIDIA RTX 3060 12 GB, but the feature must remain portable across supported hardware.
+
+## 4. Work already present in the working branch
+
+The following work was recorded as committed to `feature/mask-preview-multimask`. This is a development history summary; it does not imply that every test or UI path has been executed locally.
+
+### 4.1 PNG mask import and preview
+- Added PNG mask import.
+- Supports grayscale, RGB, and RGBA PNG input.
+- Requires exact frame dimensions.
+- White (>127) means remove; black means preserve.
+- Empty masks and wrong dimensions are rejected.
+- Imported masks become independent regions.
+- Overlay only displays currently active masks.
+- Preview modes ORIGINAL, MASK OVERLAY, RESULT.
+- README updated for import and time ranges.
+
+### 4.2 Export controls
+- Added `ExportSettings` and settings migration.
+- Added x264/x265 selection, CQP/ABR, QP, bitrate, profile, level, and preset controls.
+- Passed settings through GUI, CLI, pipeline, and media writer.
+- Added tests for encoder arguments and settings migration.
+- **Caveat:** tests were written but not confirmed as executed; real FFmpeg exports and GUI behaviour remain to be checked.
+- **Missing requested feature:** target output size presets/custom size and verified two-pass ABR have not been established by the recorded implementation history.
+
+### 4.3 Overlapping masks and SmartRemover source safety
+Changes recorded in the branch include:
+- process overlapping mask pixels only once;
+- combine active masks for fast LogoRemover processing;
+- prevent later tracks from overwriting pixels already cleaned by earlier tracks;
+- exclude all currently active masks from shared tracking/source features;
+- respect independent mask time ranges;
+- prevent a track from using its own logo pixels as a source outside its active interval;
+- clear generated temporal cache when a mask becomes inactive;
+- track source-valid masks in generated cache so another active logo cannot leak into a later fill;
+- erode source-valid masks to provide a guard band against bilinear interpolation mixing blocked edge pixels into an otherwise valid source;
+- reject sources when residual checks indicate localized moving objects;
+- guard against blocked-edge interpolation;
+- align Smart preview's lookahead window with export's configured lookahead.
+
+### 4.4 Preview/export parity
+A preview lookahead mismatch was fixed by passing the export lookahead window into Smart preview. This fixes that specific window-size mismatch only. It does **not** establish full preview/export equivalence because the streaming export path has accumulated temporal state while isolated preview processing may reconstruct a window independently. Further parity testing is required.
+
+## 5. SmartRemover source validation — current principles
+
+The current direction is deliberately conservative.
+
+A candidate temporal source should be rejected if:
+- it crosses a scene cut;
+- its source region contains any active mask;
+- it contains the current track's own logo, even when that track is inactive at the source timestamp;
+- it contains another track's active logo;
+- its generated-cache validity mask says the pixels are not known-clean;
+- bilinear interpolation could mix blocked pixels into the sampled source;
+- residual differences suggest a moving object or incompatible local content;
+- the source alignment or validation is otherwise uncertain.
+
+When a source is rejected, continue with another safe candidate or inpaint. Never trade obvious ghosting for a higher temporal-source coverage number.
+
+### Residual validation
+
+A helper was added experimentally to:
+- compensate a global brightness shift using a median estimate;
+- measure residual mismatch;
+- detect compact high-contrast residual components;
+- reject suspicious source regions.
+
+Exploratory synthetic checks suggested a trade-off:
+- mild block-like compression variations can pass;
+- compact objects around 4×4 pixels and larger were rejected in some tested placements;
+- 2×2 and 3×3 objects were not reliably detected;
+- strong localized illumination changes can cause valid sources to be rejected;
+- more aggressive local illumination compensation improved some lighting cases but also risked accepting moving objects.
+
+Do not treat these observations as a benchmark or guaranteed detection rates. They were exploratory synthetic tests, not validation on real broadcast footage. Do not loosen thresholds solely to increase source reuse.
+
+## 6. Research notes: motion and texture analysis
+
+Several side experiments explored ways to improve source validation. Their only intended use is to decide whether pixels near a mask can safely be borrowed from another frame. They are **not** a request to build a general-purpose stabilization or scene-analysis product.
+
+Ideas investigated conceptually or in separate synthetic prototypes:
+- Lucas–Kanade sparse feature tracking;
+- RANSAC motion fitting;
+- dense optical flow;
+- motion clustering / multiple motion hypotheses;
+- texture/high-frequency flow to distinguish moving texture from smooth illumination changes;
+- temporal appearance/disappearance cues;
+- scene-cut detection;
+- spatial coverage and sector-exclusion checks;
+- temporal persistence of background features;
+- confidence gating with a possible UNKNOWN state.
+
+Important lessons and caveats:
+- a high RANSAC inlier ratio does not prove that the selected model represents the background;
+- a large moving object can dominate the feature set;
+- a model can remain stable when spatial sectors are removed and still describe the wrong moving object;
+- a moving light patch can imitate object motion in residual/flow measurements;
+- weakly textured or nearly uniform scenes may not contain enough information to identify camera/background motion;
+- when the visible evidence is ambiguous, UNKNOWN / reject-source is safer than guessing;
+- synthetic results previously discussed in chat were not a reproducible benchmark suite. Some early optimistic figures were later contradicted by more careful tests and must not be quoted as established performance.
+
+**No general motion-analysis subsystem should be added merely for its own sake.** Any experiment must demonstrate a measurable improvement in safe source selection around active masks, with false-accept and false-reject rates measured on representative data.
+
+## 7. Recommended validation plan
+
+Before integrating new source-validation logic:
+1. Build deterministic synthetic tests with fixed random seeds.
+2. Include moving objects that genuinely intersect the source-validation ring; report separately when an object does not intersect it.
+3. Test object sizes 2×2 through 10×10, multiple positions, directions, acceleration, and partial occlusion.
+4. Test stationary objects, newly revealed background, and objects entering/leaving the masked area.
+5. Test global brightness changes, smooth gradients, localized spotlights, and moving light patches.
+6. Test block compression and noise, including combinations with illumination changes.
+7. Test camera translation/rotation/scale and small alignment errors.
+8. Test scene cuts and independent mask time intervals.
+9. Measure both false source acceptance (dangerous: ghosting) and false source rejection (quality/performance cost).
+10. Compare against the current implementation as a baseline.
+11. Run the actual project pytest suite; do not substitute standalone simulations for project tests.
+12. Only then integrate, document, and commit.
+
+For export:
+1. Run settings migration tests.
+2. Exercise GUI enable/disable and validation for every codec/rate-control combination.
+3. Run real short FFmpeg exports for x264 and x265, CQP and ABR.
+4. Verify profile/level/pixel format and inspect output with ffprobe.
+5. Verify original audio stream copy and AAC fallback.
+6. Verify custom/DVD5/DVD9/BDR25 target-size calculations, including audio and mux overhead.
+7. Run two-pass ABR and measure actual output size against target.
+8. Confirm CLI and GUI behaviour match.
+
+## 8. Suggested implementation order
+
+1. **Audit current export implementation** in settings, media, pipeline, GUI, CLI, and tests. Confirm exact current branch state before editing.
+2. **Implement target file size**: custom size + DVD5/DVD9/BDR25 presets, with total-file bitrate budgeting and safety margin.
+3. **Implement/verify two-pass ABR** for target-size mode; retain CQP for quality-oriented export.
+4. **Add deterministic tests** for size calculation and FFmpeg argument construction.
+5. **Run real FFmpeg smoke tests** and document actual measured size deviation.
+6. Return to SmartRemover source validation, focusing only on changes that demonstrably improve masked-region reconstruction.
+7. Evaluate GPU execution providers for LaMa ONNX with CPU fallback.
+8. Revisit more advanced generative inpainting only after establishing model requirements, local hardware constraints, temporal consistency, and licensing.
+
+## 9. Development and safety rules
+
+- Work only on `feature/mask-preview-multimask` in the private work repository unless explicitly instructed otherwise.
+- Do not modify the mirrored `main` branch or public `m5g/ClearMark-Universal` without explicit approval.
+- Do not ask for or handle a personal access token in chat.
+- Do not modify the user's local `D:\clearmark` working copy unless explicitly asked.
+- Make focused changes, add tests, and commit incrementally.
+- Report commit SHAs and exactly what was changed.
+- Clearly distinguish code written, tests written, tests actually run, GUI checks, FFmpeg checks, and real-video checks.
+- Never claim tests or exports passed unless they were actually executed.
+- Respect the upstream project's license and notices when developing the fork.
+- Keep experimental prototypes separate until they show repeatable improvement.
+
+## 10. Decision log
+
+- The central product scope is masked logo removal with high-quality, temporally stable reconstruction.
+- Multi-Mask is a core workflow, not an optional side feature.
+- Export must support codec parameters and target final file size.
+- Target-size presets are DVD5 4480 MB, DVD9 8150 MB, and BDR25 23800 MB, plus custom size.
+- Target-size export should account for audio and container overhead; two-pass ABR is the preferred candidate.
+- GPU acceleration is desired but must not be NVIDIA-only; CPU fallback remains required.
+- Source validation should be conservative: reject uncertain temporal sources rather than introduce moving-object ghosts.
+- Motion analysis is strictly subordinate to masked-region source validation.
+- No speculative experiment should be merged into the working code without reproducible evidence.
