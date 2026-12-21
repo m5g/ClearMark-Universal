@@ -628,3 +628,54 @@ def test_smart_generated_cache_is_rejected_when_moving_object_enters_logo_ring()
     # be regenerated instead of being filled from the stale generated patch.
     assert not np.any(track.sources == 2)
     assert np.all(track.sources[track.holes[1]] == 3)
+
+
+
+def test_target_size_budget_subtracts_audio_and_container_reserve():
+    from vwstudio.media import calculate_target_video_bitrate
+
+    info = VideoInfo("source.mp4", W, H, FPS, str(FPS), 1000, 100.0, "aac", 192)
+    budget = calculate_target_video_bitrate(info, 100.0)
+
+    assert budget.audio_bitrate_kbps == 192
+    assert not budget.audio_bitrate_estimated
+    assert budget.reserved_bytes == 4_000_000
+    expected = int(((100_000_000 - 4_000_000) * 8 - 192_000 * 100) // 100_000)
+    assert budget.video_bitrate_kbps == expected
+
+
+def test_target_size_budget_uses_audio_fallback_when_probe_has_no_bitrate():
+    from vwstudio.media import calculate_target_video_bitrate
+
+    info = VideoInfo("source.mp4", W, H, FPS, str(FPS), 1000, 100.0, "aac")
+    budget = calculate_target_video_bitrate(info, 100.0)
+
+    assert budget.audio_bitrate_kbps == 256
+    assert budget.audio_bitrate_estimated
+
+
+def test_target_size_budget_does_not_reserve_audio_when_disabled():
+    from vwstudio.media import calculate_target_video_bitrate
+
+    info = VideoInfo("source.mp4", W, H, FPS, str(FPS), 1000, 100.0, "aac", 320)
+    budget = calculate_target_video_bitrate(info, 100.0, keep_audio=False)
+
+    assert budget.audio_bitrate_kbps == 0
+    assert budget.video_bitrate_kbps > 0
+
+
+@pytest.mark.parametrize("target", [0, -1, float("inf"), float("nan")])
+def test_target_size_budget_rejects_invalid_target(target):
+    from vwstudio.media import calculate_target_video_bitrate
+
+    info = VideoInfo("source.mp4", W, H, FPS, str(FPS), 1000, 100.0, None)
+    with pytest.raises(ValueError, match="positive number"):
+        calculate_target_video_bitrate(info, target)
+
+
+def test_target_size_budget_rejects_impossible_audio_budget():
+    from vwstudio.media import calculate_target_video_bitrate
+
+    info = VideoInfo("source.mp4", W, H, FPS, str(FPS), 1000, 100.0, "pcm_s16le", 1536)
+    with pytest.raises(ValueError, match="too small"):
+        calculate_target_video_bitrate(info, 1.0)
