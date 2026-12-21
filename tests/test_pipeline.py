@@ -445,6 +445,18 @@ def test_real_h264_output_respects_level_41_dpb_at_1080p30(tmp_path):
     assert dpb_frames and all(int(value) <= 4 for value in dpb_frames), trace.stderr
     assert re.search(r"nal_hrd_parameters_present_flag\s+\d+ = 1", trace.stderr), trace.stderr
 
+    def trace_value(name):
+        values = re.findall(re.escape(name) + r"\s+[01]+ = (\d+)", trace.stderr)
+        assert values, trace.stderr
+        return int(values[0])
+
+    hrd_bitrate = (trace_value("bit_rate_value_minus1[0]") + 1) << (
+        6 + trace_value("bit_rate_scale"))
+    hrd_cpb = (trace_value("cpb_size_value_minus1[0]") + 1) << (
+        4 + trace_value("cpb_size_scale"))
+    assert hrd_bitrate == 62_500_000  # High-profile Level 4.1 MaxBR
+    assert hrd_cpb == 78_125_000      # High-profile Level 4.1 MaxCPB
+
 
 @pytest.mark.parametrize(("tier", "expected_flag"), [("auto", "1"), ("main", "0")])
 def test_real_x265_output_signals_selected_tier_and_level(tmp_path, tier, expected_flag):
@@ -488,6 +500,19 @@ def test_real_x265_output_signals_selected_tier_and_level(tmp_path, tier, expect
     assert level_ids and all(value == "150" for value in level_ids[:2]), trace.stderr
     assert re.search(r"vui_hrd_parameters_present_flag\s+\d+ = 1", trace.stderr), trace.stderr
     assert re.search(r"nal_hrd_parameters_present_flag\s+\d+ = 1", trace.stderr), trace.stderr
+
+    def trace_value(name):
+        values = re.findall(re.escape(name) + r"\s+[01]+ = (\d+)", trace.stderr)
+        assert values, trace.stderr
+        return int(values[0])
+
+    expected_limit = 100_000_000 if tier == "auto" else 25_000_000
+    hrd_bitrate = (trace_value("bit_rate_value_minus1[0]") + 1) << (
+        6 + trace_value("bit_rate_scale"))
+    hrd_cpb = (trace_value("cpb_size_value_minus1[0]") + 1) << (
+        4 + trace_value("cpb_size_scale"))
+    assert hrd_bitrate == expected_limit
+    assert hrd_cpb == expected_limit
 
 
 def test_x265_crf_explicit_level_enables_hrd_and_encoder_managed_vbv(
