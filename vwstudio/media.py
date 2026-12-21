@@ -235,7 +235,8 @@ class VideoWriter:
             raise RuntimeError("ffmpeg was not found. Install it (winget install ffmpeg) "
                                "or run: pip install imageio-ffmpeg")
         self.out_path = out_path
-        validate_output_container(out_path)
+        if pass_number != 1:
+            validate_output_container(out_path)
         if pass_number not in (None, 1, 2):
             raise ValueError("Pass number must be 1 or 2")
         if pass_number is not None and not passlogfile:
