@@ -174,3 +174,31 @@ A deterministic 320×180 / 24 FPS `testsrc2` source with temporal+uniform noise 
 | 60 s | AAC copy | 64 MB | 59.65 MB | 93.2% |
 
 These higher-detail synthetic checks address the low-complexity fixture's substantial under-fill and show x265 can use most of the available budget without exceeding it. They remain synthetic 320×180 tests, not broadcast-footage or full-application validation.
+
+
+
+### Encoder profile and pixel-format verification (2026-12-21)
+
+A real-output check exposed a subtle H.264 issue: libx264 can silently downgrade an explicitly selected `main` or `high` profile when a fast preset disables the required coding tools. In particular, `-profile:v high -preset ultrafast` produced a Constrained Baseline stream in the initial check. That meant the UI selection and command line could look correct while the resulting file advertised a lower profile.
+
+Corrected `VideoWriter` so explicit H.264 profiles retain their required tools across presets:
+- `main`: add x264 `cabac=1`;
+- `high`: add x264 `cabac=1:8x8dct=1`;
+- `baseline`: keep the preset's baseline-compatible toolset;
+- `auto`: leave preset/profile selection to the encoder.
+
+Added an FFmpeg integration test that inspects the actual encoded stream (rather than only checking command arguments) for H.264 Main/High and HEVC Main/Main 10 profile and pixel format. It deliberately uses the `ultrafast` preset to exercise the downgrade case.
+
+Independent Linux / FFmpeg 7.1.5 command-level verification:
+- x264 + ultrafast + Main → actual stream reports `H.264 (Main)`, `yuv420p`;
+- x264 + ultrafast + High → actual stream reports `H.264 (High)`, `yuv420p`;
+- x265 Main → actual stream reports `HEVC (Main)`, `yuv420p`;
+- x265 Main 10 → actual stream reports `HEVC (Main 10)`, `yuv420p10le`.
+- x265 level-idc 4.1 and 5.1 were also accepted by libx265; an earlier FFprobe check independently confirmed the resulting HEVC level metadata.
+
+These were direct FFmpeg command-line checks against the same encoder options used by VideoWriter, not a full application pytest run. The new Windows x64 CI run for the profile/pixel-format integration test is pending. GUI interaction and full-resolution/long-form export validation remain separate outstanding gates.
+
+Commits:
+- `046d7c039650f8862af80ae0ccb6e5d9162e473e` — add real-output profile/pixel-format integration coverage.
+- `30c7f2bc9922779e0d7d5ece5ebb63f1716644237` — preserve explicit H.264 profiles across fast presets.
+- `a408454ddf0fd12e852e602746882c4ee0c3403b` — assert the fast-preset profile behaviour in tests.
