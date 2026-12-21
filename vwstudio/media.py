@@ -303,7 +303,17 @@ class VideoWriter:
         if profile and profile != "auto":
             cmd += ["-profile:v:0", profile]
         if level and level != "auto":
-            cmd += ["-level:v:0", level]
+            if codec == "x265":
+                # libx265 does not expose FFmpeg's generic -level option.
+                # Pass the requested HEVC level through x265's own parameters.
+                try:
+                    params_index = cmd.index("-x265-params")
+                except ValueError:
+                    cmd += ["-x265-params", f"level-idc={level}"]
+                else:
+                    cmd[params_index + 1] += f":level-idc={level}"
+            else:
+                cmd += ["-level:v:0", level]
         cmd += ["-pix_fmt:v:0", pix_fmt]
         if codec == "x265" and ext in (".mp4", ".m4v", ".mov"):
             cmd += ["-tag:v:0", "hvc1"]
