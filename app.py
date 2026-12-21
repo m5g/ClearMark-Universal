@@ -461,7 +461,7 @@ class App(tk.Tk):
             return
         codec = self.ex_vars["codec"].get()
         explicit_level = self.ex_vars["level"].get() != "auto"
-        if not explicit_level:
+        if codec != "x265" or not explicit_level:
             self.ex_vars["hevc_tier"].set("auto")
         self.hevc_tier_combo.configure(
             state="readonly" if codec == "x265" and explicit_level else "disabled")
