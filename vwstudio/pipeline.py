@@ -11,7 +11,7 @@ import numpy as np
 
 from .ai_fill import best_inpainter
 from .logo_removal import LogoRegion, LogoRemover
-from .media import Cancelled, FrameReader, VideoInfo, VideoWriter
+from .media import Cancelled, FrameReader, VideoInfo, VideoWriter, validate_output_container
 from .smart_fill import LOOKAHEAD, SmartRemover, clean_frame_at
 from .thumbnail import ThumbnailSettings, make_thumbnail
 from .watermark import WatermarkRenderer, WatermarkSettings
@@ -105,6 +105,7 @@ def export_video(info: VideoInfo, out_path: str, processor: Processor, crf: int 
                  profile: str = "auto", level: str = "auto",
                  two_pass: bool = False) -> str:
     """Export processed frames; ABR can optionally use a genuine two-pass encode."""
+    validate_output_container(out_path)
     if two_pass and (rate_control or "").upper() != "ABR":
         raise ValueError("Two-pass encoding is available only with ABR")
 
