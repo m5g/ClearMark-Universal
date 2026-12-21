@@ -825,3 +825,18 @@ def test_two_pass_export_rejects_non_abr(tmp_path):
     info = VideoInfo("source.mp4", W, H, FPS, str(FPS), 3, 3 / FPS, None)
     with pytest.raises(ValueError, match="only with ABR"):
         export_video(info, str(tmp_path / "out.mp4"), object(), rate_control="CQP", two_pass=True)
+
+
+
+def test_cli_parses_target_size_presets_and_custom_size():
+    from cli import build_parser
+    from vwstudio.settings import AppSettings
+
+    parser = build_parser(AppSettings())
+    dvd = parser.parse_args(["clip.mp4", "--target-size", "DVD9"])
+    custom = parser.parse_args([
+        "clip.mp4", "--target-size", "custom", "--target-size-mb", "1234.5"])
+
+    assert dvd.target_size == "DVD9"
+    assert custom.target_size == "custom"
+    assert custom.target_size_mb == 1234.5
