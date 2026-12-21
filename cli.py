@@ -191,7 +191,8 @@ def main(argv=None) -> int:
                 target_presets = {"DVD5": 4480.0, "DVD9": 8150.0, "BDR25": 23800.0}
                 target_mb = (target_presets[args.target_size] if args.target_size in target_presets
                              else args.target_size_mb)
-                budget = calculate_target_video_bitrate(info, target_mb, not args.no_audio)
+                budget = calculate_target_video_bitrate(
+                    info, target_mb, not args.no_audio, output_path=out)
                 export_rate_control = "ABR"
                 export_bitrate = budget.video_bitrate_kbps
                 print(f"  target size {target_mb:g} MB -> video {export_bitrate} kb/s"
