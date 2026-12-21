@@ -922,3 +922,17 @@ The bitstream tests were strengthened to decode the actual HRD scale/value synta
 - HEVC Level 5.0 Main-only: decoded HRD MaxBR and CPB both equal 25,000,000 bits; Auto/High: both equal 100,000,000 bits.
 
 Windows x64 / Python 3.12 workflow run **50864393584** passed after the HRD-value assertions were corrected: **116 passed, 1 skipped in 46.43 seconds**. Byte-compilation and CLI smoke tests passed. The one skip remains the ffprobe-dependent PCM integration test.
+
+
+## Remaining codec level constraints audit (2026-12-22)
+
+A source-code audit of x264 `x264_validate_levels()` and x265 `LevelSpec` / `determineLevel()` / `enforceLevel()` was archived in `docs/archive/2026-12-22-CODEC-LEVEL-CONFORMANCE-AUDIT.md`.
+
+Key conclusions:
+- x264 checks frame geometry, DPB, VBV bitrate/buffer, MV range, interlace restrictions and macroblock rate, but its source ends with a TODO for remaining level limits. MaxMvsPer2Mb and MinCR are not comprehensively validated by that function.
+- x265 stores the level's MinCR in PTL signalling but the inspected `enforceLevel()` does not calculate the actual encoded compression ratio. It does enforce geometry/sample rate, tier bitrate/CPB, ABR/CRF VBV setup, DPB/reference constraints and CTU minimum for Level 5+.
+- The current app's explicit-level checks remain practical safeguards, not formal conformance certification.
+
+Decision: do not add speculative hand-written MaxMvsPer2Mb/MinCR preflight rules. Keep output-level bitstream tests for reliably inspectable fields and rely on encoder-side enforcement for the constraints the selected encoder actually implements. A future requirement for formal certification should use a dedicated bitstream conformance analyzer rather than extending a partial application validator.
+
+This was a research/documentation-only milestone. No production code changed and no new CI run was triggered. Latest Windows x64 / Python 3.12 gate remains **116 passed, 1 skipped** (run 50864393584). GUI interaction and representative long-form footage validation remain outstanding.
