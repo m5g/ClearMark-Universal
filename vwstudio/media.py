@@ -551,6 +551,8 @@ class VideoWriter:
             cmd.append(out_path)
 
         self._log = tempfile.TemporaryFile()
+        self._process_finished = False
+        self._abort_done = False
         popen_kwargs = {}
         if getattr(self, "_cwd", None):
             # Relative x265 stats filename is now safe; keep media inputs/outputs
@@ -581,6 +583,9 @@ class VideoWriter:
             self.close()  # raises with ffmpeg's error message
 
     def close(self):
+        # A successful wait is terminal; repeated close() calls are harmless.
+        if getattr(self, "_process_finished", False):
+            return
         if self.proc.stdin and not self.proc.stdin.closed:
             try:
                 self.proc.stdin.close()
@@ -588,26 +593,48 @@ class VideoWriter:
                 pass
         try:
             code = self.proc.wait()
+            self._process_finished = True
             self._log.seek(0)
             err = self._log.read().decode("utf-8", "replace").strip()
         finally:
             # wait()/log-read errors must not leak the temporary stderr file.
-            self._log.close()
+            if not self._log.closed:
+                self._log.close()
         if code != 0:
-            raise RuntimeError(f"ffmpeg failed (exit {code}):\n{err[-1500:]}")
+            raise RuntimeError(f"ffmpeg failed (exit {code}):\\n{err[-1500:]}")
 
     def abort(self):
+        # abort() can be reached from both the inner and outer export cleanup.
+        if getattr(self, "_abort_done", False):
+            return
+        first_error = None
         try:
-            self.proc.kill()
-            self.proc.wait()
+            try:
+                self.proc.kill()
+            except ProcessLookupError:
+                # The child exited between poll() and kill(); wait() still
+                # reaps it and is required to collect its final status.
+                pass
+            except Exception as exc:
+                # A failed kill must not prevent the wait/reap attempt.
+                first_error = exc
+            try:
+                self.proc.wait()
+                self._process_finished = True
+            except Exception as exc:
+                if first_error is None:
+                    first_error = exc
         finally:
-            self._log.close()
+            self._abort_done = True
+            if not self._log.closed:
+                self._log.close()
             if self.pass_number != 1 and os.path.exists(self.out_path):
                 try:
                     os.remove(self.out_path)
                 except OSError:
                     pass
-
+        if first_error is not None:
+            raise first_error
 
 def expected_output_audio_bitrate_kbps(
     info: VideoInfo,
