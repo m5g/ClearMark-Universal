@@ -520,3 +520,12 @@ Other export-path observations:
 - CLI target-size export also calculates against its final output path and selects two-pass ABR.
 - Settings schema v4 persists target mode and custom decimal-MB value; legacy settings receive safe defaults.
 - Full GUI validation, destination-container coverage, and real long-form export remain outstanding.
+
+
+### Output-container validation (2026-12-21)
+
+A review of the GUI's editable destination path found that the file dialog advertised MP4, MOV and MKV, but users could type an arbitrary extension manually. FFmpeg would then infer an unsupported muxer late in the export, potentially after processing had started. The writer also had no explicit output-container contract even though its audio-copy policy is defined per container.
+
+Added early validation for the supported output containers: MP4, M4V, MOV and MKV. The GUI now reports a clear validation message before starting a background job; the export pipeline and direct VideoWriter construction independently enforce the same rule. This also protects CLI and programmatic callers. Regression tests cover accepted extensions, unsupported/empty extensions, and rejection before a partial output is created.
+
+Validation status: source-level change and regression tests added; Windows x64 CI has not yet been run. The next meaningful milestone should run the Windows gate together with the existing encoder and target-size matrix.
