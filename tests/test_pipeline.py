@@ -990,3 +990,39 @@ def test_target_size_two_pass_export_accounts_for_real_audio_and_file_size(tmp_p
          "-map", "0:a:0", "-f", "null", os.devnull],
         capture_output=True, text=True, timeout=30)
     assert audio_decode.returncode == 0, audio_decode.stderr
+
+@pytest.mark.parametrize(
+    "source_codec,source_bitrate,output_name,expected,estimated",
+    [
+        ("aac", 128, "result.mp4", 128, False),
+        ("pcm_s16le", 1536, "result.mp4", 192, False),
+        ("flac", 900, "result.mp4", 192, False),
+        ("pcm_s16le", 1536, "result.mkv", 1536, False),
+        ("aac", None, "result.mp4", 256, True),
+        ("pcm_s16le", None, "result.mp4", 192, False),
+    ],
+)
+def test_target_size_audio_budget_matches_output_container_policy(
+        tmp_path, source_codec, source_bitrate, output_name, expected, estimated):
+    from vwstudio.media import calculate_target_video_bitrate
+
+    info = VideoInfo("source.mov", W, H, FPS, str(FPS), 1000, 100.0,
+                     source_codec, source_bitrate)
+    budget = calculate_target_video_bitrate(
+        info, 100.0, output_path=str(tmp_path / output_name))
+
+    assert budget.audio_bitrate_kbps == expected
+    assert budget.audio_bitrate_estimated is estimated
+
+
+def test_target_size_audio_budget_uses_output_not_source_extension(tmp_path):
+    from vwstudio.media import calculate_target_video_bitrate
+
+    info = VideoInfo("source.mkv", W, H, FPS, str(FPS), 1000, 100.0,
+                     "pcm_s16le", 1536)
+    mp4 = calculate_target_video_bitrate(info, 100.0, output_path=str(tmp_path / "out.mp4"))
+    mkv = calculate_target_video_bitrate(info, 100.0, output_path=str(tmp_path / "out.mkv"))
+
+    assert mp4.audio_bitrate_kbps == 192
+    assert mkv.audio_bitrate_kbps == 1536
+    assert mp4.video_bitrate_kbps > mkv.video_bitrate_kbps
