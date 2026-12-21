@@ -937,3 +937,60 @@ def test_real_ffmpeg_two_pass_smoke_when_encoder_available(tmp_path, codec, enco
     finally:
         cap.release()
     assert decoded == info.frame_count
+
+
+
+def test_target_size_two_pass_export_accounts_for_real_audio_and_file_size(tmp_path):
+    import subprocess
+    from vwstudio.media import calculate_target_video_bitrate, find_ffmpeg
+
+    ffmpeg = find_ffmpeg()
+    if not ffmpeg:
+        pytest.skip("FFmpeg is not installed")
+    encoders = subprocess.run(
+        [ffmpeg, "-hide_banner", "-encoders"],
+        capture_output=True, text=True, timeout=30)
+    if "libx264" not in (encoders.stdout + encoders.stderr):
+        pytest.skip("libx264 is not available in this FFmpeg build")
+
+    source = str(tmp_path / "source-with-audio.mp4")
+    generated = subprocess.run(
+        [ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
+         "-f", "lavfi", "-i", "testsrc2=size=64x64:rate=24:duration=12",
+         "-f", "lavfi", "-i", "sine=frequency=997:sample_rate=48000:duration=12",
+         "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
+         "-c:a", "aac", "-b:a", "128k", "-shortest", source],
+        capture_output=True, text=True, timeout=60)
+    assert generated.returncode == 0, generated.stderr
+
+    info = VideoInfo(source, 64, 64, 24.0, "24/1", 288, 12.0, "aac", 128)
+    budget = calculate_target_video_bitrate(info, 12.0)
+    assert budget.audio_bitrate_kbps == 128
+    assert budget.video_bitrate_kbps > 0
+
+    class SyntheticProcessor:
+        def frames(self):
+            yy, xx = np.mgrid[:64, :64]
+            for index in range(info.frame_count):
+                shift = index % 32
+                frame = np.empty((64, 64, 3), dtype=np.uint8)
+                frame[:, :, 0] = (xx * 3 + shift * 5) % 256
+                frame[:, :, 1] = (yy * 4 + shift * 7) % 256
+                frame[:, :, 2] = ((xx + yy) * 2 + shift * 11) % 256
+                yield frame
+
+    output = str(tmp_path / "target-sized.mp4")
+    export_video(info, output, SyntheticProcessor(), codec="x264",
+                 rate_control="ABR", bitrate_kbps=budget.video_bitrate_kbps,
+                 preset="ultrafast", keep_audio=True, two_pass=True)
+
+    actual_bytes = os.path.getsize(output)
+    target_bytes = 12_000_000
+    assert actual_bytes <= target_bytes * 1.02
+    assert actual_bytes >= target_bytes * 0.70
+
+    audio_decode = subprocess.run(
+        [ffmpeg, "-hide_banner", "-loglevel", "error", "-i", output,
+         "-map", "0:a:0", "-f", "null", os.devnull],
+        capture_output=True, text=True, timeout=30)
+    assert audio_decode.returncode == 0, audio_decode.stderr
