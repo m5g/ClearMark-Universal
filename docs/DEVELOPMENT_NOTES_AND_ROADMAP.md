@@ -612,3 +612,7 @@ Code commits:
 - `682d471736e53fff45b86bf013312cbdb7c14b6e` — cover H.264 dimension constraint.
 - `685c77e58546b475efbeb7e3f536208064c0495f` — explain level checks in the GUI.
 - `73044781468b06aada9b6838351977465e42d54e` — ensure invalid levels are rejected before FFmpeg starts.
+
+
+
+Validation follow-up: the first Windows run for the level-geometry work completed with 97 passed, 1 skipped and 1 failed. The sole failure was a test fixture selecting H.264 Level 3.2, which is not offered by this application's level selector and was intentionally absent from the supported-level table. The production validator correctly rejected that unsupported value. Updated the positive geometry test to use H.264 Level 4.1 (which is supported and still covers 1280×720 at 60 FPS). No production-code change was needed for this test correction. A fresh Windows x64 run is pending.
