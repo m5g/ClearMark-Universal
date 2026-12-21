@@ -858,3 +858,16 @@ This closes the x265 ABR peak-rate/CPB setup gap for the explicit levels support
 - x265 VBV options and defaults: https://x265.readthedocs.io/en/stable/cli.html
 - x265 HRD SEI option: https://x265.readthedocs.io/en/master/cli.html
 - x265 Main/High MaxBR/MaxCPB table and level enforcement: https://github.com/videolan/x265/blob/master/source/encoder/level.cpp
+
+### Windows x64 CI result — HEVC VBV / CPB / HRD milestone
+
+Windows x64 / Python 3.12 workflow run **50862774470** completed successfully on the branch after the x265 VBV/HRD implementation.
+
+- Byte-compilation passed.
+- CLI smoke test passed.
+- Pytest: **115 passed, 1 skipped in 33.33 seconds**.
+- Real x265 output tests passed for both tier policies and parsed the actual VPS/SPS fields: Main/High tier flag, Level 5.0, VUI HRD present, and NAL HRD present.
+- Unit tests passed for Main/High VBV/CPB selection, early rejection above the available High-tier ceiling, explicit x265 parameter construction, Main-only propagation through both passes, and legacy CRF HRD setup.
+- The one skip remains the ffprobe-dependent PCM integration test; the PCM-to-AAC target-size matrix is independently covered.
+
+Direct FFmpeg 7.1.5 checks also completed two-pass HEVC with VBV/HRD in both passes and confirmed HRD signaling in the final bitstream. GUI was not launched interactively.
