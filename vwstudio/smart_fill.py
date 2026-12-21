@@ -25,7 +25,7 @@ def _gray(img):
 
 def _safe_source_valid(valid: np.ndarray) -> np.ndarray:
     """Keep a small guard band so linear image warps cannot sample blocked neighbours."""
-    return cv2.erode(valid.astype(np.uint8), _disk(2)) > 0
+    return cv2.erode(valid.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
 
 
 
