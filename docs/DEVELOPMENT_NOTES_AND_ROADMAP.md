@@ -320,3 +320,25 @@ Commits:
 - `688db370286fb26ce44524a4860cfd1f67f62a18` — settings and FFprobe tests.
 
 These tests have been written but have not been executed. GUI/CLI controls and two-pass encoding are still pending. The 256 kb/s fallback is an estimate; copied audio's actual size can differ, so the reserved overhead remains important and exact final size is not guaranteed by budgeting alone.
+
+## 13. Two-pass ABR and target-size UI/CLI implementation (2026-12-21)
+
+The next implementation slice adds the two-pass path and exposes target-size mode:
+
+- VideoWriter accepts pass 1 / pass 2 and a unique pass-log prefix. Pass 1 receives processed raw frames only, writes encoder statistics to FFmpeg's null muxer, and does not open or mux source audio or cover art. Pass 2 uses the same bitrate and pass log, then writes the final container with the existing audio/cover handling.
+- export_video() now supports two_pass=True for ABR only. It iterates processor.frames() twice; each iteration constructs a fresh SmartRemover temporal stream. It checks that both passes produce the same number of frames, honours cancellation between frames and between passes, writes to a temporary output, replaces the destination only after successful completion, and cleans temporary pass logs/output on failure or cancellation.
+- The null-device abort path is guarded so a failed analysis pass can never try to delete the operating system's null device.
+- The Export GUI now offers off, DVD5, DVD9, BDR25, and custom; the agreed presets are 4480, 8150, and 23800 decimal MB. It displays the calculated video bitrate and whether the audio bitrate is estimated. Selecting a target size overrides the manual rate-control choice with two-pass ABR while leaving the stored CQP preference intact for when target-size mode is off.
+- CLI now supports --target-size and --target-size-mb; selecting a target automatically computes the video bitrate and invokes two-pass ABR.
+- README usage and CLI examples have been updated.
+
+Commits:
+- 9bcfe16a6f4dcadaf406eef9d2320e6c5abae13f — FFmpeg two-pass writer support.
+- 7a90e9b8c737e07cb50a9a9ddb1633ff5511785e — two-pass processing pipeline.
+- ac4f8e3f6cc51123542e9e68896012b5dc9408ae — protect null device during pass-one abort.
+- abea9c8ad5bf1b16462168523cf194dcb0ffb904 — two-pass writer and pipeline tests.
+- f4e7be117d9afca72ea710c077acb40acc700c3a — target-size controls and bitrate estimate in GUI.
+- af61180879244742680bd52d6526d2903bc135c4 — target-size CLI options.
+- 46f6f5d74d7b7027fe68a32e5f3fd2ff76085c09 — README documentation.
+
+Validation status: tests have been added but have not been executed. No real FFmpeg two-pass smoke export has been run yet. In particular, x264 and x265 pass-log compatibility must be confirmed against the FFmpeg builds used on Windows, macOS and Linux before treating this feature as production-validated. The bitrate calculator is an estimate: copied audio bitrate and mux/container overhead can vary, so target-size mode aims at the requested size but cannot promise byte-exact output.
