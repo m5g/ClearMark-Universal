@@ -549,3 +549,12 @@ Windows x64 / Python 3.12 workflow run **50863567255** completed successfully.
 - Existing x265 real-bitstream tier/HRD tests and all VBV/CPB, two-pass, target-size/audio, profile/pixel-format and level-geometry tests remained green.
 - The single skip remains the ffprobe-dependent PCM integration test.
 
+
+### HRD value decoding and final Windows CI result
+
+The bitstream tests were strengthened to decode the actual HRD scale/value syntax rather than only checking the HRD-present flags:
+
+- H.264 High / Level 4.1: decoded NAL HRD MaxBR is within 64 bits of 62,500,000 bit/s and CPB is within 64 bits of 78,125,000 bits. The small tolerance accounts for the standard's finite HRD scale quantization (the first strict-equality test observed 62,499,968 bit/s, not a product defect).
+- HEVC Level 5.0 Main-only: decoded HRD MaxBR and CPB both equal 25,000,000 bits; Auto/High: both equal 100,000,000 bits.
+
+Windows x64 / Python 3.12 workflow run **50864393584** passed after the HRD-value assertions were corrected: **116 passed, 1 skipped in 46.43 seconds**. Byte-compilation and CLI smoke tests passed. The one skip remains the ffprobe-dependent PCM integration test.
