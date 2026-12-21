@@ -266,6 +266,36 @@ def test_x264_cqp_export_command_includes_profile_and_level(monkeypatch, tmp_pat
     writer._log.close()
 
 
+@pytest.mark.parametrize(("profile", "expected_params"), [
+    ("baseline", None),
+    ("main", "cabac=1"),
+    ("high", "cabac=1:8x8dct=1"),
+])
+def test_x264_profile_enables_required_tools(monkeypatch, tmp_path, profile, expected_params):
+    import io
+    import vwstudio.media as media
+
+    commands = []
+
+    class FakeProcess:
+        def __init__(self, cmd, **kwargs):
+            commands.append(cmd)
+            self.stdin = io.BytesIO()
+
+    monkeypatch.setattr(media, "find_ffmpeg", lambda: "ffmpeg")
+    monkeypatch.setattr(media.subprocess, "Popen", FakeProcess)
+    info = VideoInfo(str(tmp_path / "source.mp4"), W, H, FPS, str(FPS), N, N / FPS, None)
+    writer = VideoWriter(
+        str(tmp_path / "out.mp4"), info, codec="x264", preset="ultrafast",
+        profile=profile, keep_audio=False)
+    cmd = commands[0]
+    if expected_params is None:
+        assert "-x264-params" not in cmd
+    else:
+        assert cmd[cmd.index("-x264-params") + 1] == expected_params
+    writer._log.close()
+
+
 def test_x265_abr_main10_export_command(monkeypatch, tmp_path):
     import io
     import vwstudio.media as media
