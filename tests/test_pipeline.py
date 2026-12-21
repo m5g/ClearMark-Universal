@@ -993,11 +993,13 @@ def test_target_size_two_pass_export_accounts_for_real_audio_and_file_size(tmp_p
 
 def test_target_size_transcodes_incompatible_pcm_audio_to_aac(tmp_path):
     import subprocess
-    from vwstudio.media import calculate_target_video_bitrate, find_ffmpeg
+    from vwstudio.media import calculate_target_video_bitrate, find_ffmpeg, find_ffprobe
 
     ffmpeg = find_ffmpeg()
     if not ffmpeg:
         pytest.skip("FFmpeg is not installed")
+    if not find_ffprobe():
+        pytest.skip("ffprobe is required to verify the audio codec")
     encoders = subprocess.run(
         [ffmpeg, "-hide_banner", "-encoders"],
         capture_output=True, text=True, timeout=30)
