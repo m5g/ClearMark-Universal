@@ -449,6 +449,34 @@ def test_real_x265_output_signals_selected_tier_and_level(tmp_path, tier, expect
     assert re.search(r"nal_hrd_parameters_present_flag\s+\d+ = 1", trace.stderr), trace.stderr
 
 
+def test_x265_crf_explicit_level_enables_hrd_and_encoder_managed_vbv(
+        monkeypatch, tmp_path):
+    import io
+    import vwstudio.media as media
+
+    commands = []
+
+    class FakeProcess:
+        def __init__(self, cmd, **kwargs):
+            commands.append(cmd)
+            self.stdin = io.BytesIO()
+
+    monkeypatch.setattr(media, "find_ffmpeg", lambda: "ffmpeg")
+    monkeypatch.setattr(media.subprocess, "Popen", FakeProcess)
+    info = VideoInfo(str(tmp_path / "source.mp4"), W, H, FPS, str(FPS), N, N / FPS, None)
+    writer = VideoWriter(
+        str(tmp_path / "out.mp4"), info, codec="x265", rate_control="CRF",
+        crf=20, level="4.1", hevc_tier="main", keep_audio=False)
+    params = commands[0][commands[0].index("-x265-params") + 1]
+    assert "level-idc=4.1" in params
+    assert "high-tier=0" in params
+    assert "hrd=1" in params
+    # x265's level enforcement supplies its own CRF VBV envelope.
+    assert "vbv-maxrate=" not in params
+    assert "vbv-bufsize=" not in params
+    writer._log.close()
+
+
 def test_hevc_vbv_limits_select_tier_from_target_and_level():
     from vwstudio.media import hevc_vbv_limits
 
