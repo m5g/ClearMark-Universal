@@ -371,6 +371,7 @@ class App(tk.Tk):
             "profile": tk.StringVar(), "level": tk.StringVar(),
             "preset": tk.StringVar(), "keep_audio": tk.BooleanVar(),
             "embed_cover": tk.BooleanVar(), "save_thumbnail": tk.BooleanVar(),
+            "target_size_mode": tk.StringVar(), "target_size_mb": tk.DoubleVar(),
         }
         v = self.ex_vars
         _, self.codec_combo = self._combo_row(f, "Codec", v["codec"], ["x264", "x265"])
@@ -379,6 +380,19 @@ class App(tk.Tk):
                   style="Hint.TLabel").pack(anchor="w")
         _, self.rate_control_combo = self._combo_row(f, "Rate control", v["rate_control"], ["CQP", "ABR"])
         self.rate_control_combo.bind("<<ComboboxSelected>>", lambda _e: self._update_encoder_options())
+
+        _, self.target_size_combo = self._combo_row(
+            f, "Target file size", v["target_size_mode"], ["off", "DVD5", "DVD9", "BDR25", "custom"])
+        self.target_size_combo.bind("<<ComboboxSelected>>", lambda _e: self._update_encoder_options())
+        row = ttk.Frame(f)
+        row.pack(fill="x", pady=2)
+        ttk.Label(row, text="Custom size", width=15).pack(side="left")
+        self.target_size_spin = ttk.Spinbox(
+            row, from_=1, to=200000, increment=100, textvariable=v["target_size_mb"], width=10)
+        self.target_size_spin.pack(side="left", padx=4)
+        ttk.Label(row, text="MB (decimal)", style="Hint.TLabel").pack(side="left")
+        ttk.Label(f, text="Target size includes video, audio and container overhead.",
+                  style="Hint.TLabel", wraplength=self.px(390)).pack(anchor="w", pady=(1, 4))
 
         row = ttk.Frame(f)
         row.pack(fill="x", pady=2)
@@ -438,8 +452,12 @@ class App(tk.Tk):
         if self.ex_vars["profile"].get() not in profiles:
             self.ex_vars["profile"].set("auto")
         is_cqp = self.ex_vars["rate_control"].get() == "CQP"
-        self.qp_spin.configure(state="normal" if is_cqp else "disabled")
-        self.bitrate_spin.configure(state="disabled" if is_cqp else "normal")
+        target_mode = self.ex_vars["target_size_mode"].get()
+        target_enabled = target_mode != "off"
+        self.rate_control_combo.configure(state="disabled" if target_enabled else "readonly")
+        self.qp_spin.configure(state="disabled" if target_enabled or not is_cqp else "normal")
+        self.bitrate_spin.configure(state="disabled" if target_enabled or is_cqp else "normal")
+        self.target_size_spin.configure(state="normal" if target_mode == "custom" else "disabled")
         if hasattr(self, "summary_lbl"):
             self._update_summary()
 
@@ -1130,9 +1148,28 @@ class App(tk.Tk):
                           else f"{self.ex_vars['bitrate_kbps'].get()} kb/s")
             except tk.TclError:
                 target = "enter encoding target"
-            lines.append(f"- Encode with {codec} · {mode} ({target}) · "
-                         f"{self.ex_vars['profile'].get()} profile / {self.ex_vars['level'].get()} level · "
-                         f"{self.ex_vars['preset'].get()} preset")
+            target_mode = self.ex_vars["target_size_mode"].get()
+            if target_mode != "off":
+                presets = {"DVD5": 4480.0, "DVD9": 8150.0, "BDR25": 23800.0}
+                try:
+                    size_mb = presets[target_mode] if target_mode in presets else float(
+                        self.ex_vars["target_size_mb"].get())
+                    if self.info:
+                        from vwstudio.media import calculate_target_video_bitrate
+                        budget = calculate_target_video_bitrate(
+                            self.info, size_mb, self.ex_vars["keep_audio"].get())
+                        target = f"{size_mb:g} MB · video {budget.video_bitrate_kbps} kb/s"
+                        if budget.audio_bitrate_estimated:
+                            target += " (audio bitrate estimated)"
+                    else:
+                        target = f"{size_mb:g} MB · open a video for bitrate estimate"
+                except (TypeError, ValueError, tk.TclError) as e:
+                    target = f"invalid target size: {e}"
+                lines.append(f"- Target-size export: {target} · two-pass ABR")
+            else:
+                lines.append(f"- Encode with {codec} · {mode} ({target}) · "
+                             f"{self.ex_vars['profile'].get()} profile / {self.ex_vars['level'].get()} level · "
+                             f"{self.ex_vars['preset'].get()} preset")
         if self.regions:
             how = {"smart": "real background + AI fill", "inpaint": "fast fill", "blur": "blur"}[self._method_key()]
             lines.append(f"- Remove {len(self.regions)} logo area(s) ({how})")
@@ -1170,6 +1207,14 @@ class App(tk.Tk):
         try:
             qp = int(self.ex_vars["qp"].get())
             bitrate_kbps = int(self.ex_vars["bitrate_kbps"].get())
+            target_mode = self.ex_vars["target_size_mode"].get()
+            target_sizes = {"DVD5": 4480.0, "DVD9": 8150.0, "BDR25": 23800.0}
+            if target_mode != "off":
+                from vwstudio.media import calculate_target_video_bitrate
+                target_size_mb = (target_sizes[target_mode] if target_mode in target_sizes
+                                  else float(self.ex_vars["target_size_mb"].get()))
+                bitrate_kbps = calculate_target_video_bitrate(
+                    self.info, target_size_mb, self.ex_vars["keep_audio"].get()).video_bitrate_kbps
         except (TypeError, ValueError, tk.TclError):
             messagebox.showerror("Invalid encoding settings", "Enter a valid CQP value and ABR bitrate.", parent=self)
             return
@@ -1195,8 +1240,10 @@ class App(tk.Tk):
                     cover.save(os.path.splitext(out)[0] + "_thumbnail.jpg", quality=92)
             export_video(info, out, processor, preset=ex.preset, keep_audio=ex.keep_audio,
                          cover=cover if ex.embed_cover else None, progress=progress, cancel=self.cancel_evt,
-                         codec=ex.codec, rate_control=ex.rate_control, qp=qp,
-                         bitrate_kbps=bitrate_kbps, profile=ex.profile, level=ex.level)
+                         codec=ex.codec,
+                         rate_control="ABR" if ex.target_size_mode != "off" else ex.rate_control,
+                         qp=qp, bitrate_kbps=bitrate_kbps, profile=ex.profile, level=ex.level,
+                         two_pass=ex.target_size_mode != "off")
             return out
 
         def done(path):
