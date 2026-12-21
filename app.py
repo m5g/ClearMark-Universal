@@ -1167,9 +1167,12 @@ class App(tk.Tk):
             mode = self.ex_vars["rate_control"].get()
             tier_note = ""
             if codec == "x265":
-                tier_note = (" · HEVC Main tier only (encoder may cap video bitrate)"
-                             if self.ex_vars["hevc_tier"].get() == "main"
-                             else " · HEVC Auto (Main first, High if needed)")
+                if self.ex_vars["level"].get() == "auto":
+                    tier_note = " · HEVC Auto level/tier"
+                elif self.ex_vars["hevc_tier"].get() == "main":
+                    tier_note = " · HEVC Main tier only (encoder may cap video bitrate)"
+                else:
+                    tier_note = " · HEVC Auto tier (Main first, High if needed)"
             try:
                 target = (f"QP {self.ex_vars['qp'].get()}" if mode == "CQP"
                           else f"{self.ex_vars['bitrate_kbps'].get()} kb/s")
