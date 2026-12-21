@@ -270,7 +270,10 @@ def validate_encoder_level(codec: str, level: str, width: int, height: int,
         mb_width = (int(width) + 15) // 16
         mb_height = (int(height) + 15) // 16
         frame_mbs = mb_width * mb_height
-        if frame_mbs > max_fs or frame_mbs * float(fps) > max_mbps:
+        if (frame_mbs > max_fs
+                or mb_width * mb_width > 8 * max_fs
+                or mb_height * mb_height > 8 * max_fs
+                or frame_mbs * float(fps) > max_mbps):
             raise ValueError(
                 f"H.264 level {level} is too low for {width}x{height} at {fps:g} fps; "
                 "choose a higher level or Auto.")
