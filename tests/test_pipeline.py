@@ -298,13 +298,12 @@ def test_x264_cqp_export_command_includes_profile_and_level(monkeypatch, tmp_pat
     monkeypatch.setattr(media.subprocess, "Popen", FakeProcess)
     info = VideoInfo(str(tmp_path / "source.mp4"), W, H, FPS, str(FPS), N, N / FPS, "aac")
     writer = VideoWriter(str(tmp_path / "out.mp4"), info, codec="x264", rate_control="CQP",
-                         qp=23, profile="high", level="4.1")
+                         qp=23, profile="high", level="auto")
     cmd = commands[0]
     assert "libx264" in cmd
     assert cmd[cmd.index("-qp") + 1] == "23"
     assert cmd[cmd.index("-profile:v:0") + 1] == "high"
     assert cmd[cmd.index("-x264-params") + 1] == "cabac=1:8x8dct=1"
-    assert cmd[cmd.index("-level:v:0") + 1] == "4.1"
     assert cmd[cmd.index("-c:a") + 1] == "copy"
     writer._log.close()
 
@@ -367,7 +366,31 @@ def test_x265_abr_main10_export_command(monkeypatch, tmp_path):
     writer._log.close()
 
 
-def test_x265_cqp_merges_level_into_existing_encoder_parameters(monkeypatch, tmp_path):
+@pytest.mark.parametrize("codec", ["x264", "x265"])
+def test_explicit_level_rejects_cqp_before_starting_ffmpeg(monkeypatch, tmp_path, codec):
+    import vwstudio.media as media
+
+    started = []
+    monkeypatch.setattr(media, "find_ffmpeg", lambda: "ffmpeg")
+    monkeypatch.setattr(media.subprocess, "Popen", lambda *a, **k: started.append(a))
+    info = VideoInfo(str(tmp_path / "source.mp4"), W, H, FPS, str(FPS), N, N / FPS, None)
+    with pytest.raises(ValueError, match="CQP cannot enforce an explicit decoder level"):
+        VideoWriter(str(tmp_path / "out.mp4"), info, codec=codec, rate_control="CQP",
+                    level="4.1", keep_audio=False)
+    assert not started
+
+
+def test_h264_vbv_limits_use_profile_specific_factor():
+    from vwstudio.media import h264_vbv_limits
+
+    assert h264_vbv_limits("4.1", "baseline") == (50000, 62500)
+    assert h264_vbv_limits("4.1", "main") == (50000, 62500)
+    assert h264_vbv_limits("4.1", "high") == (62500, 78125)
+    # Auto deliberately uses the stricter Baseline/Main envelope.
+    assert h264_vbv_limits("4.1", "auto") == (50000, 62500)
+
+
+def test_x264_abr_explicit_level_adds_vbv_and_hrd(monkeypatch, tmp_path):
     import io
     import vwstudio.media as media
 
@@ -381,12 +404,30 @@ def test_x265_cqp_merges_level_into_existing_encoder_parameters(monkeypatch, tmp
     monkeypatch.setattr(media, "find_ffmpeg", lambda: "ffmpeg")
     monkeypatch.setattr(media.subprocess, "Popen", FakeProcess)
     info = VideoInfo(str(tmp_path / "source.mp4"), W, H, FPS, str(FPS), N, N / FPS, None)
-    writer = VideoWriter(str(tmp_path / "out.mp4"), info, codec="x265", rate_control="CQP",
-                         qp=23, profile="main", level="4.1", keep_audio=False)
-    params = commands[0][commands[0].index("-x265-params") + 1]
-    assert "qp=23" in params
-    assert "level-idc=4.1" in params
+    writer = VideoWriter(
+        str(tmp_path / "out.mp4"), info, codec="x264", rate_control="ABR",
+        bitrate_kbps=6000, profile="high", level="4.1", keep_audio=False)
+    cmd = commands[0]
+    params = cmd[cmd.index("-x264-params") + 1]
+    assert "cabac=1:8x8dct=1" in params
+    assert "vbv-maxrate=62500" in params
+    assert "vbv-bufsize=78125" in params
+    assert "nal-hrd=vbr" in params
+    assert cmd[cmd.index("-b:v:0") + 1] == "6000k"
     writer._log.close()
+
+
+def test_x264_abr_rejects_average_target_above_level_vbv(monkeypatch, tmp_path):
+    import vwstudio.media as media
+
+    started = []
+    monkeypatch.setattr(media, "find_ffmpeg", lambda: "ffmpeg")
+    monkeypatch.setattr(media.subprocess, "Popen", lambda *a, **k: started.append(a))
+    info = VideoInfo(str(tmp_path / "source.mp4"), W, H, FPS, str(FPS), N, N / FPS, None)
+    with pytest.raises(ValueError, match="exceeds H.264 level 4.1 VBV maximum 62500"):
+        VideoWriter(str(tmp_path / "out.mp4"), info, codec="x264", rate_control="ABR",
+                    bitrate_kbps=70000, profile="high", level="4.1", keep_audio=False)
+    assert not started
 
 
 @pytest.mark.parametrize(("codec", "profile", "reported_profile", "pixel_format"), [
