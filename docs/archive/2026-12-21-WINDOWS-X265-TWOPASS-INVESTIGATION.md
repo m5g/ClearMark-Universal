@@ -358,3 +358,52 @@ Windows x64 / Python 3.12 workflow run **50852934915** completed successfully on
 - The one skip is the pre-existing PCM audio integration test that requires ffprobe, which is not present in the Windows runner's bundled FFmpeg distribution. The target-size matrix independently covers PCM-to-AAC behavior.
 
 The current implementation milestone is green on the requested Windows-only gate. GUI was not launched; GUI behavior is covered by source-level changes and existing unit/CLI tests, not an interactive GUI test. The next task is the HEVC tier audit and an output-level test of actual signalled tier/level under explicit level and ABR, followed by deciding how the GUI should expose or report tier selection.
+
+## HEVC Main / High tier policy and bitstream verification (2026-12-21)
+
+### What the standards and x265 implementation mean
+
+- HEVC has Main and High tiers at levels that support High tier. Main tier has lower maximum bitrate and CPB limits; High tier permits higher bitrates for decoders designed to support it.
+- x265's `--high-tier` / `--no-high-tier` option is an *allowance*, not a request to always signal High. With High tier allowed, x265 first tries Main and switches to High only when the requested bitrate or CPB envelope requires it. If High tier is disabled, x265 stays in Main tier and constrains the encode to Main-tier limits.
+- x265 exposes the actual signalled tier in the HEVC VPS profile-tier-level (`general_tier_flag`). FFprobe's ordinary `profile`/`level` output does not report the tier flag, so the integration test parses the actual encoded bitstream with FFmpeg's `trace_headers` bitstream filter.
+
+### Controlled FFmpeg 7.1.5 experiments (assistant Linux environment)
+
+Experiments used `libx265`, Main profile, explicit `level-idc`, ABR targets and direct inspection of VPS/SPS fields.
+
+| Requested level | ABR target | x265 policy | Encoder result | VPS tier flag | Signalled level_idc |
+|---|---:|---|---|---:|---:|
+| 4.1 | 80,000 kb/s | Auto / High allowed | High tier; x265 caps at 50,000 kb/s | 1 | 123 |
+| 4.1 | 80,000 kb/s | Main only | Main tier; x265 caps at 20,000 kb/s | 0 | 123 |
+| 5.0 | 47,800 kb/s | Auto / High allowed | High tier; target fits High-tier ceiling | 1 | 150 |
+| 5.0 | 47,800 kb/s | Main only | Main tier; x265 caps at 25,000 kb/s | 0 | 150 |
+| 5.1 | 47,800 kb/s | Auto / High allowed | High tier; target fits High-tier ceiling | 1 | 153 |
+| 5.1 | 47,800 kb/s | Main only | Main tier; x265 caps at 40,000 kb/s | 0 | 153 |
+
+Level 5 Main/High maximum bitrates are 25/100 Mb/s; Level 5.1 Main/High are 40/160 Mb/s. For the sample clip's BDR25 average video budget (about 47.8 Mb/s), Level 5.0 or 5.1 therefore needs High tier if the encoder is to preserve that average target. Choosing Main only intentionally reduces the ABR target to the Main-tier cap and can produce an output materially smaller than the selected target size.
+
+### Implemented application behavior
+
+- Added persisted `ExportSettings.hevc_tier` with values `auto` and `main`; settings schema default is now version 5. Existing settings migrate safely through the dataclass default (`auto`).
+- Added `VideoWriter(..., hevc_tier=...)` and propagated it through single-pass export, both two-pass writer instances, GUI, and CLI.
+- x265 command construction explicitly appends `high-tier=1` for Auto (allow Main first, High if needed) and `high-tier=0` for Main only, preserving existing pass/stats/level parameters in the same `-x265-params` string.
+- Main-only selection requires x265 and an explicit HEVC level. Invalid combinations are rejected before FFmpeg starts.
+- GUI exposes the HEVC tier selector only for x265 with an explicit level. The export summary identifies Auto vs Main-only and warns that Main-only may cap video bitrate. Switching to H.264 or Level Auto resets the HEVC tier preference to Auto.
+- CLI exposes `--hevc-tier auto|main`; Main-only requires x265 and an explicit `--level`.
+
+### Automated coverage added
+
+- Unit tests assert the exact x265 parameters for Auto and Main-only.
+- Unit tests verify Main-only policy is carried into both first and second pass, without overwriting pass/stats/level parameters.
+- Invalid tier/codec/level combinations are rejected before launching FFmpeg.
+- Two real `libx265` integration tests encode a high ABR target at Level 5.0 and inspect the resulting VPS. They assert `general_tier_flag` is 1 for Auto and 0 for Main-only, and both streams signal `general_level_idc = 150`.
+- These tests validate encoder tier signaling and its interaction with ABR. They do not prove every HEVC conformance constraint (DPB, CPB timing/HRD, profile-specific constraints, etc.); the earlier geometry/sample-rate validator remains a partial check.
+
+### References
+
+- x265 CLI documentation, Profile/Level/Tier: https://x265.readthedocs.io/en/master/cli.html
+- x265 level/tier selection and bitrate/CPB caps in source: https://github.com/videolan/x265/blob/master/source/encoder/level.cpp
+- x265 public API description of `bHighTier`: https://github.com/videolan/x265/blob/master/source/x265.h
+- ITU-T H.265 Annex A: https://www.itu.int/rec/T-REC-H.265
+
+Validation status: direct encoder experiments passed on Linux / FFmpeg 7.1.5. Windows x64 CI for the application integration and regression tests is pending.
