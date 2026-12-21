@@ -443,7 +443,7 @@ def test_real_h264_output_respects_level_41_dpb_at_1080p30(tmp_path):
     dpb_frames = re.findall(r"max_dec_frame_buffering\s+[01]+ = (\d+)", trace.stderr)
     assert level_ids and all(value == "41" for value in level_ids[:2]), trace.stderr
     assert dpb_frames and all(int(value) <= 4 for value in dpb_frames), trace.stderr
-    assert re.search(r"nal_hrd_parameters_present_flag\s+\\d+ = 1", trace.stderr), trace.stderr
+    assert re.search(r"nal_hrd_parameters_present_flag\s+\d+ = 1", trace.stderr), trace.stderr
 
 
 @pytest.mark.parametrize(("tier", "expected_flag"), [("auto", "1"), ("main", "0")])
