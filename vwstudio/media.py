@@ -217,6 +217,77 @@ def validate_output_container(output_path: str) -> str:
     return ext
 
 
+# Level limits used for frame-size and sample-rate sanity checks.
+# H.264 values follow Table A-1 (MaxMBPS, MaxFS); HEVC values follow
+# Tables A.1/A.9 (MaxLumaPS, MaxLumaSr).
+_H264_LEVEL_LIMITS = {
+    "3.0": (40500, 1620),
+    "3.1": (108000, 3600),
+    "4.0": (245760, 8192),
+    "4.1": (245760, 8192),
+    "5.0": (589824, 22080),
+    "5.1": (983040, 36864),
+    "5.2": (2073600, 36864),
+    "6.0": (4177920, 139264),
+    "6.1": (8355840, 139264),
+    "6.2": (16711680, 139264),
+}
+_HEVC_LEVEL_LIMITS = {
+    "3.0": (552960, 16588800),
+    "3.1": (983040, 33177600),
+    "4.0": (2228224, 66846720),
+    "4.1": (2228224, 133693440),
+    "5.0": (8912896, 267386880),
+    "5.1": (8912896, 534773760),
+    "5.2": (8912896, 1069547520),
+    "6.0": (35651584, 1069547520),
+    "6.1": (35651584, 2139095040),
+    "6.2": (35651584, 4278190080),
+}
+
+
+def validate_encoder_level(codec: str, level: str, width: int, height: int,
+                           fps: float) -> None:
+    """Reject an explicit level that cannot carry the requested frame geometry/rate.
+
+    This checks picture size and processing/sample rate only. It does not claim
+    full bitstream conformance (DPB, CPB/VBV, bitrate tier and other constraints
+    are encoder-dependent and are not configured by this application).
+    """
+    import math
+
+    codec = str(codec).lower()
+    level = str(level).lower()
+    if level in ("", "auto"):
+        return
+    if width <= 0 or height <= 0 or not math.isfinite(float(fps)) or fps <= 0:
+        raise ValueError("Video dimensions and frame rate must be positive")
+    if codec == "x264":
+        limits = _H264_LEVEL_LIMITS.get(level)
+        if limits is None:
+            raise ValueError(f"Unsupported H.264 level: {level}")
+        max_mbps, max_fs = limits
+        mb_width = (int(width) + 15) // 16
+        mb_height = (int(height) + 15) // 16
+        frame_mbs = mb_width * mb_height
+        if frame_mbs > max_fs or frame_mbs * float(fps) > max_mbps:
+            raise ValueError(
+                f"H.264 level {level} is too low for {width}x{height} at {fps:g} fps; "
+                "choose a higher level or Auto.")
+    elif codec == "x265":
+        limits = _HEVC_LEVEL_LIMITS.get(level)
+        if limits is None:
+            raise ValueError(f"Unsupported HEVC level: {level}")
+        max_luma_ps, max_luma_sr = limits
+        picture_samples = int(width) * int(height)
+        if picture_samples > max_luma_ps or picture_samples * float(fps) > max_luma_sr:
+            raise ValueError(
+                f"HEVC level {level} is too low for {width}x{height} at {fps:g} fps; "
+                "choose a higher level or Auto.")
+    else:
+        raise ValueError(f"Unsupported video codec: {codec}")
+
+
 class VideoWriter:
     """Pipes BGR frames into ffmpeg (x264 or x265), copying audio and an optional cover image."""
 
