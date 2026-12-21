@@ -54,10 +54,66 @@ class VideoInfo:
     frame_count: int
     duration: float
     audio_codec: str | None
+    audio_bitrate_kbps: int | None = None
 
     @property
     def has_audio(self) -> bool:
         return self.audio_codec is not None
+
+
+@dataclass(frozen=True)
+class TargetSizeBudget:
+    target_size_mb: float
+    video_bitrate_kbps: int
+    audio_bitrate_kbps: int
+    audio_bitrate_estimated: bool
+    reserved_bytes: int
+
+
+def calculate_target_video_bitrate(
+    info: VideoInfo,
+    target_size_mb: float,
+    keep_audio: bool = True,
+    audio_fallback_kbps: int = 256,
+    overhead_fraction: float = 0.03,
+    fixed_reserve_bytes: int = 1_000_000,
+) -> TargetSizeBudget:
+    """Estimate video bitrate for a decimal-MB total output budget.
+
+    Reserves container/metadata overhead before subtracting the audio stream.
+    Unknown copied-audio bitrate uses a conservative estimate rather than zero.
+    """
+    import math
+
+    target = float(target_size_mb)
+    if not math.isfinite(target) or target <= 0:
+        raise ValueError("Target size must be a positive number of MB")
+    if not math.isfinite(info.duration) or info.duration <= 0:
+        raise ValueError("Video duration must be greater than zero")
+    if not 0 <= overhead_fraction < 1:
+        raise ValueError("Container overhead fraction must be between 0 and 1")
+    if fixed_reserve_bytes < 0:
+        raise ValueError("Fixed container reserve cannot be negative")
+
+    audio_kbps = 0
+    estimated = False
+    if keep_audio and info.has_audio:
+        if info.audio_bitrate_kbps is not None and info.audio_bitrate_kbps > 0:
+            audio_kbps = int(info.audio_bitrate_kbps)
+        else:
+            audio_kbps = int(audio_fallback_kbps)
+            estimated = True
+        if audio_kbps <= 0:
+            raise ValueError("Audio bitrate estimate must be greater than zero")
+
+    target_bytes = int(target * 1_000_000)  # MB is decimal, not MiB.
+    reserved = int(target_bytes * overhead_fraction) + int(fixed_reserve_bytes)
+    usable_bits = (target_bytes - reserved) * 8
+    audio_bits = audio_kbps * 1000 * info.duration
+    video_kbps = int((usable_bits - audio_bits) // (info.duration * 1000))
+    if video_kbps <= 0:
+        raise ValueError("Target size is too small for the duration and audio stream")
+    return TargetSizeBudget(target, video_kbps, audio_kbps, estimated, reserved)
 
 
 def _ffprobe_streams(path: str) -> list[dict]:
@@ -90,6 +146,7 @@ def probe(path: str) -> VideoInfo:
     fps_str = str(Fraction(fps).limit_denominator(1001))
     # Without ffprobe we can't see the audio track; "unknown" makes the writer map it optionally.
     audio = None if find_ffprobe() else "unknown"
+    audio_bitrate_kbps = None
     got_rate = False
     for s in _ffprobe_streams(path):
         if s.get("codec_type") == "video" and not got_rate \
@@ -99,9 +156,15 @@ def probe(path: str) -> VideoInfo:
                 fps, fps_str, got_rate = float(rate), s["avg_frame_rate"], True
         elif s.get("codec_type") == "audio" and audio is None:
             audio = s.get("codec_name", "unknown")
+            try:
+                raw_bitrate = int(s.get("bit_rate") or 0)
+                audio_bitrate_kbps = max(1, round(raw_bitrate / 1000)) if raw_bitrate > 0 else None
+            except (TypeError, ValueError):
+                audio_bitrate_kbps = None
     if count <= 0:
         count = 1
-    return VideoInfo(path, width, height, fps, fps_str, count, count / fps, audio)
+    return VideoInfo(path, width, height, fps, fps_str, count, count / fps, audio,
+                     audio_bitrate_kbps)
 
 
 class FrameReader:
