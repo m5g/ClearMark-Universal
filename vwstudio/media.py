@@ -307,6 +307,14 @@ class VideoWriter:
             cmd += ["-crf", str(int(crf))]
         if profile and profile != "auto":
             cmd += ["-profile:v:0", profile]
+            if codec == "x264":
+                # Ultrafast/superfast presets disable tools required by higher
+                # H.264 profiles. Honour an explicit profile selection rather
+                # than silently letting the preset downgrade the output.
+                if profile == "main":
+                    cmd += ["-x264-params", "cabac=1"]
+                elif profile == "high":
+                    cmd += ["-x264-params", "cabac=1:8x8dct=1"]
         if level and level != "auto":
             if codec == "x265":
                 # libx265 does not expose FFmpeg's generic -level option.
