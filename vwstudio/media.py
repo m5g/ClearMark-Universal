@@ -75,13 +75,15 @@ def calculate_target_video_bitrate(
     target_size_mb: float,
     keep_audio: bool = True,
     audio_fallback_kbps: int = 256,
+    output_path: str | None = None,
     overhead_fraction: float = 0.03,
     fixed_reserve_bytes: int = 1_000_000,
 ) -> TargetSizeBudget:
     """Estimate video bitrate for a decimal-MB total output budget.
 
     Reserves container/metadata overhead before subtracting the audio stream.
-    Unknown copied-audio bitrate uses a conservative estimate rather than zero.
+    Audio budgeting mirrors VideoWriter: compatible streams are copied; all
+    other source codecs are transcoded to AAC at 192 kb/s.
     """
     import math
 
@@ -98,11 +100,17 @@ def calculate_target_video_bitrate(
     audio_kbps = 0
     estimated = False
     if keep_audio and info.has_audio:
-        if info.audio_bitrate_kbps is not None and info.audio_bitrate_kbps > 0:
-            audio_kbps = int(info.audio_bitrate_kbps)
+        ext = os.path.splitext(output_path or info.path)[1].lower()
+        allowed = VideoWriter._COPYABLE_AUDIO.get(ext, set())
+        copies_audio = allowed is None or info.audio_codec in allowed
+        if copies_audio:
+            if info.audio_bitrate_kbps is not None and info.audio_bitrate_kbps > 0:
+                audio_kbps = int(info.audio_bitrate_kbps)
+            else:
+                audio_kbps = int(audio_fallback_kbps)
+                estimated = True
         else:
-            audio_kbps = int(audio_fallback_kbps)
-            estimated = True
+            audio_kbps = 192  # VideoWriter transcodes incompatible audio to AAC.
         if audio_kbps <= 0:
             raise ValueError("Audio bitrate estimate must be greater than zero")
 
@@ -340,3 +348,22 @@ class VideoWriter:
                     os.remove(self.out_path)
                 except OSError:
                     pass
+
+
+def expected_output_audio_bitrate_kbps(
+    info: VideoInfo,
+    output_path: str,
+    keep_audio: bool = True,
+    audio_fallback_kbps: int = 256,
+) -> tuple[int, bool]:
+    """Return the audio bitrate VideoWriter will copy or encode for this output."""
+    if not keep_audio or not info.has_audio:
+        return 0, False
+    ext = os.path.splitext(output_path)[1].lower()
+    allowed = VideoWriter._COPYABLE_AUDIO.get(ext, set())
+    copies_audio = allowed is None or info.audio_codec in allowed
+    if not copies_audio:
+        return 192, False
+    if info.audio_bitrate_kbps is not None and info.audio_bitrate_kbps > 0:
+        return int(info.audio_bitrate_kbps), False
+    return int(audio_fallback_kbps), True
