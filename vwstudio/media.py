@@ -97,22 +97,10 @@ def calculate_target_video_bitrate(
     if fixed_reserve_bytes < 0:
         raise ValueError("Fixed container reserve cannot be negative")
 
-    audio_kbps = 0
-    estimated = False
-    if keep_audio and info.has_audio:
-        ext = os.path.splitext(output_path or info.path)[1].lower()
-        allowed = VideoWriter._COPYABLE_AUDIO.get(ext, set())
-        copies_audio = allowed is None or info.audio_codec in allowed
-        if copies_audio:
-            if info.audio_bitrate_kbps is not None and info.audio_bitrate_kbps > 0:
-                audio_kbps = int(info.audio_bitrate_kbps)
-            else:
-                audio_kbps = int(audio_fallback_kbps)
-                estimated = True
-        else:
-            audio_kbps = 192  # VideoWriter transcodes incompatible audio to AAC.
-        if audio_kbps <= 0:
-            raise ValueError("Audio bitrate estimate must be greater than zero")
+    audio_kbps, estimated = expected_output_audio_bitrate_kbps(
+        info, output_path or info.path, keep_audio, audio_fallback_kbps)
+    if keep_audio and info.has_audio and audio_kbps <= 0:
+        raise ValueError("Audio bitrate estimate must be greater than zero")
 
     target_bytes = int(target * 1_000_000)  # MB is decimal, not MiB.
     reserved = int(target_bytes * overhead_fraction) + int(fixed_reserve_bytes)
