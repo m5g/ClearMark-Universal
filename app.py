@@ -412,10 +412,11 @@ class App(tk.Tk):
         _, self.profile_combo = self._combo_row(f, "Profile", v["profile"], ["auto"])
         _, self.level_combo = self._combo_row(
             f, "Level", v["level"], ["auto", "3.0", "3.1", "4.0", "4.1", "5.0", "5.1", "5.2", "6.0", "6.1", "6.2"])
+        self.level_combo.bind("<<ComboboxSelected>>", lambda _e: self._update_encoder_options())
         self._combo_row(f, "Preset", v["preset"], ["ultrafast", "veryfast", "fast", "medium", "slow"])
         ttk.Label(f, text="Slower preset = smaller file at the same rate-control target.",
                   style="Hint.TLabel").pack(anchor="w")
-        ttk.Label(f, text="Main10 uses 10-bit output. Explicit levels are checked against frame size and frame rate; Auto lets the encoder choose.",
+        ttk.Label(f, text="Main10 uses 10-bit output. Explicit levels are checked against frame size/rate and require VBV-capable ABR; CQP is available with Level Auto.",
                   style="Hint.TLabel", wraplength=self.px(390)).pack(anchor="w", pady=(2, 0))
 
         ttk.Checkbutton(f, text="Keep the original audio", variable=v["keep_audio"],
@@ -458,6 +459,11 @@ class App(tk.Tk):
         self.profile_combo["values"] = profiles
         if self.ex_vars["profile"].get() not in profiles:
             self.ex_vars["profile"].set("auto")
+        explicit_level = self.ex_vars["level"].get() != "auto"
+        rate_values = ["ABR"] if explicit_level else ["CQP", "ABR"]
+        self.rate_control_combo["values"] = rate_values
+        if self.ex_vars["rate_control"].get() not in rate_values:
+            self.ex_vars["rate_control"].set("ABR")
         is_cqp = self.ex_vars["rate_control"].get() == "CQP"
         target_mode = self.ex_vars["target_size_mode"].get()
         target_enabled = target_mode != "off"
