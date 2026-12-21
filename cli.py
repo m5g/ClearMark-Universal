@@ -140,6 +140,10 @@ def main(argv=None) -> int:
         parser.error("x264 does not support the main10 profile in this export path")
     if args.codec == "x265" and args.profile in ("baseline", "high"):
         parser.error("x265 supports main or main10 profiles here")
+    if (args.target_size == "off" and args.crf is None
+            and args.level != "auto" and args.rate_control == "CQP"):
+        parser.error("An explicit level requires ABR; CQP has no peak-bitrate/CPB guarantee. "
+                     "Choose --rate-control ABR or --level auto.")
     if not 0 <= args.qp <= 51 or args.bitrate_kbps <= 0:
         parser.error("--qp must be 0-51 and --bitrate-kbps must be greater than zero")
     if args.method == "smart" and not model_available():
