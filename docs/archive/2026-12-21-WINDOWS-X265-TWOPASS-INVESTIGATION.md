@@ -162,3 +162,15 @@ Both passes completed in these cases, output audio was AAC, and all outputs stay
 Because `testsrc2` is low-complexity, x265 did not need the full bitrate budget. The result reinforces that target-size mode is a ceiling/budget, not a byte-exact size filler. It is not a representative target-utilization benchmark. Next validation should use a controlled higher-detail/noisy fixture and then real long-form footage.
 
 Documentation-only Windows workflow Run 46 completed successfully on commit `ebe89eaea8cba3f861394c94e1cf27bc95f7840f`. The latest code-bearing Windows gate remains Run 41 (64 passed, 1 skipped).
+
+
+### Higher-detail x265 target-utilization checks
+
+A deterministic 320×180 / 24 FPS `testsrc2` source with temporal+uniform noise (`noise=alls=28`) was encoded with two-pass x265 / ultrafast on Linux / FFmpeg 7.1.5. Both cases completed both passes, retained AAC audio, and remained under the total-file-size ceiling:
+
+| Duration | Audio | Target | Actual | Target used |
+|---:|---|---:|---:|---:|
+| 30 s | AAC copy | 32 MB | 29.46 MB | 92.0% |
+| 60 s | AAC copy | 64 MB | 59.65 MB | 93.2% |
+
+These higher-detail synthetic checks address the low-complexity fixture's substantial under-fill and show x265 can use most of the available budget without exceeding it. They remain synthetic 320×180 tests, not broadcast-footage or full-application validation.
