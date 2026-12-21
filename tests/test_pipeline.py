@@ -399,6 +399,7 @@ def test_x265_tier_policy_is_explicit_in_encoder_parameters(
 @pytest.mark.parametrize(("tier", "expected_flag"), [("auto", "1"), ("main", "0")])
 def test_real_x265_output_signals_selected_tier_and_level(tmp_path, tier, expected_flag):
     """Inspect VPS profile-tier-level fields from the actual HEVC bitstream."""
+    import re
     import subprocess
     from vwstudio.media import find_ffmpeg
 
