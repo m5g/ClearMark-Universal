@@ -328,7 +328,7 @@ At the time of this original implementation note, these tests had not yet been e
 
 The next implementation slice adds the two-pass path and exposes target-size mode:
 
-- VideoWriter accepts pass 1 / pass 2 and a unique pass-log prefix. x264 uses FFmpeg's generic `-pass` / `-passlogfile`; x265 uses its native `-x265-params pass=N` plus the separate `-x265-stats` option for compatibility with FFmpeg builds predating generic libx265 pass support; keeping the stats path in a separate argument also avoids Windows drive-letter colons being parsed as x265 parameter separators. Pass 1 receives processed raw frames only, writes encoder statistics to FFmpeg's null muxer, and does not open or mux source audio or cover art. Pass 2 uses the same bitrate and pass log, then writes the final container with the existing audio/cover handling.
+- VideoWriter accepts pass 1 / pass 2 and a unique pass-log prefix. x264 uses FFmpeg's generic `-pass` / `-passlogfile`; x265 uses its native `-x265-params pass=N:stats=<basename>` parameter. The FFmpeg process working directory is set to the stats directory so Windows drive-letter colons never enter the x265 parameter value. Input media, cover image, and final output paths are normalized to absolute paths when this working directory is active. Pass 1 receives processed raw frames only, writes encoder statistics to FFmpeg's null muxer, and does not open or mux source audio or cover art. Pass 2 uses the same bitrate and pass log, then writes the final container with the existing audio/cover handling.
 - export_video() now supports two_pass=True for ABR only. It iterates processor.frames() twice; each iteration constructs a fresh SmartRemover temporal stream. It checks that both passes produce the same number of frames, honours cancellation between frames and between passes, writes to a temporary output, replaces the destination only after successful completion, and cleans temporary pass logs/output on failure or cancellation.
 - The null-device abort path is guarded so a failed analysis pass can never try to delete the operating system's null device.
 - The Export GUI now offers off, DVD5, DVD9, BDR25, and custom; the agreed presets are 4480, 8150, and 23800 decimal MB. It displays the calculated video bitrate and whether the audio bitrate is estimated. Selecting a target size overrides the manual rate-control choice with two-pass ABR while leaving the stored CQP preference intact for when target-size mode is off.
@@ -355,9 +355,11 @@ At the time of this note, the unit/command tests and optional real FFmpeg smoke 
 ## 14. CI validation and target-size integration coverage (2026-12-21)
 
 - GitHub Actions now runs on `feature/mask-preview-multimask` as well as `main`; superseded runs are cancelled automatically.
-- Run 14 completed successfully across all four configured matrix jobs: Windows/Python 3.10, Windows/Python 3.12, Ubuntu/Python 3.10 and Ubuntu/Python 3.12.
-- Each completed matrix job reports 48 passed tests. Both real FFmpeg two-pass smoke cases (libx264 and libx265) passed on Windows and Ubuntu.
-- A further integration test was added to generate a real AAC audio source, calculate a 12 MB target budget, export through two-pass x264 with audio retained, check the resulting file-size range, and decode the output audio. This newly added test is awaiting the next CI run.
+- Historical Run 14 completed successfully across Windows/Python 3.10, Windows/Python 3.12, Ubuntu/Python 3.10 and Ubuntu/Python 3.12, with 48 passed tests per job. This is a historical result, not the current Windows gate.
+- The later Windows-only run for commit 38ee57d failed: 55 passed, 1 skipped, 1 failed. The only failure was the real libx265 two-pass smoke test; libx264 and the target-size/audio tests passed.
+- The failing Windows log showed x265 rejecting an absolute stats path such as C:\\Users\\... because the colon in the drive prefix was parsed as an x265 parameter separator. This is a Windows-specific path-encoding issue, not an encoder-quality or target-size failure.
+- The subsequent fix passes only the stats basename in x265's native parameter string and sets the FFmpeg process working directory to the stats directory. Input media, cover image, and final output paths are kept absolute when that working directory is used.
+- A regression test now checks the relative stats basename and working directory. A fresh Windows-only CI run is required to validate the fix.
 - These results validate short synthetic exports and command/pipeline behavior; they do not replace a long real-world video test or guarantee byte-exact target sizes.
 
 ## 15. Output-container-aware audio budgeting (2026-12-21)
@@ -381,3 +383,32 @@ Commits:
 - `965b9516e528fa3e31bbd15640fad2815f3e9421` and `dd65a344c92d602e0cb8525c5fe5f9e0398a7db8` — add the PCM-to-AAC integration test and make ffprobe availability explicit.
 
 The output-size calculator remains an estimate, not a byte-exact guarantee: encoder rate control, copied audio packet rates, and container overhead vary by input and output.
+
+
+## 16. Windows x265 two-pass path investigation (2026-12-21)
+
+### Observed failure
+
+The Windows x64 CI run for commit `38ee57de44755b4fa270b340af32af2456a00109` completed the test suite with **55 passed, 1 skipped, 1 failed**. The failing test was:
+
+`test_real_ffmpeg_two_pass_smoke_when_encoder_available[x265-libx265]`
+
+FFmpeg's libx265 rejected the stats parameter because the temporary stats prefix was an absolute Windows path. The drive-letter colon (for example `C:\\Users\\...\\stats`) was interpreted as an x265 parameter delimiter. The analysis process exited before opening its null output; the Python writer then observed BrokenPipeError. The failure was reproduced in the actual Windows CI log, so this is a confirmed platform-specific defect.
+
+### Corrective implementation
+
+- Keep x265's native `pass=N:stats=...` parameter form.
+- Convert the pass-log prefix to an absolute path in Python, set FFmpeg's `cwd` to its parent directory, and pass only the basename to x265.
+- Normalize media input paths, cover-image path, and final output path to absolute paths when `cwd` changes. Preserve `-` as stdin and `os.devnull` as the null muxer target.
+- Add a command-construction regression assertion that both x265 passes use `stats=<basename>` and the FFmpeg process receives the expected working directory.
+
+Commits:
+- `731c251cc03eaf14fc8bcc4b33c25ea7aa0b665a` — use a relative x265 stats path on Windows.
+- `e5a821706cce73c3db41b53996ac68760b414421` — preserve stdin while normalizing paths for the changed working directory.
+- The matching test update is committed immediately before the path-normalization follow-up on the same feature branch.
+
+### Validation status and next action
+
+The regression test and source changes are committed, but the corrected Windows run has not yet been confirmed. Do not mark the Windows gate green until the new run completes. Next, inspect the new CI result and, if it passes, continue with export target-size deviation tests over multiple durations, codecs, and audio/container combinations. Keep GUI testing and long-form broadcast-footage validation as separate outstanding gates.
+
+This investigation is consistent with the project rules: it is a focused export reliability fix, not a scope expansion. It does not change SmartRemover, mask semantics, or the user's source video.
