@@ -329,7 +329,7 @@ class VideoWriter:
             self.proc.wait()
         finally:
             self._log.close()
-            if os.path.exists(self.out_path):
+            if self.pass_number != 1 and os.path.exists(self.out_path):
                 try:
                     os.remove(self.out_path)
                 except OSError:
