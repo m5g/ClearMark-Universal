@@ -999,6 +999,89 @@ def test_target_size_two_pass_export_accounts_for_real_audio_and_file_size(tmp_p
         capture_output=True, text=True, timeout=30)
     assert audio_decode.returncode == 0, audio_decode.stderr
 
+@pytest.mark.parametrize("codec,encoder", [("x264", "libx264"), ("x265", "libx265")])
+@pytest.mark.parametrize("duration,target_mb", [(6, 8.0), (12, 12.0)])
+@pytest.mark.parametrize("audio_kind", ["aac", "pcm_s16le"])
+def test_target_size_real_two_pass_duration_codec_and_audio_matrix(
+        tmp_path, codec, encoder, duration, target_mb, audio_kind):
+    """Exercise target-size budgeting against real FFmpeg output across codecs and audio policies."""
+    import subprocess
+    from vwstudio.media import (
+        calculate_target_video_bitrate, find_ffmpeg, find_ffprobe,
+    )
+
+    ffmpeg = find_ffmpeg()
+    if not ffmpeg or not find_ffprobe():
+        pytest.skip("FFmpeg and ffprobe are required for target-size integration")
+    encoders = subprocess.run(
+        [ffmpeg, "-hide_banner", "-encoders"],
+        capture_output=True, text=True, timeout=30)
+    if encoder not in (encoders.stdout + encoders.stderr):
+        pytest.skip(f"{encoder} is not available in this FFmpeg build")
+
+    source_ext = ".mov" if audio_kind == "pcm_s16le" else ".mp4"
+    source = str(tmp_path / f"matrix-source{source_ext}")
+    output = str(tmp_path / f"matrix-{codec}-{duration}-{audio_kind}.mp4")
+    audio_args = (["-c:a", "pcm_s16le"] if audio_kind == "pcm_s16le"
+                  else ["-c:a", "aac", "-b:a", "128k"])
+    generated = subprocess.run(
+        [ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
+         "-f", "lavfi", "-i",
+         f"testsrc2=size=320x180:rate=24:duration={duration}",
+         "-f", "lavfi", "-i",
+         f"sine=frequency=997:sample_rate=48000:duration={duration}",
+         "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
+         *audio_args, "-shortest", source],
+        capture_output=True, text=True, timeout=90)
+    assert generated.returncode == 0, generated.stderr
+
+    info = probe(source)
+    assert info.audio_codec == audio_kind
+    budget = calculate_target_video_bitrate(info, target_mb, output_path=output)
+    assert budget.video_bitrate_kbps > 0
+    if audio_kind == "pcm_s16le":
+        assert budget.audio_bitrate_kbps == 192  # MOV PCM -> MP4 AAC
+    else:
+        assert budget.audio_bitrate_kbps > 0  # MP4 AAC is copied
+
+    def frames():
+        for index in range(info.frame_count):
+            rng = np.random.default_rng(index + 20261221)
+            yield rng.integers(
+                0, 256, (info.height, info.width, 3), dtype=np.uint8)
+
+    stats = str(tmp_path / f"stats-{codec}-{duration}-{audio_kind}")
+    first = VideoWriter(
+        os.devnull, info, preset="ultrafast", codec=codec, rate_control="ABR",
+        bitrate_kbps=budget.video_bitrate_kbps, pass_number=1, passlogfile=stats)
+    try:
+        for frame in frames():
+            first.write(frame)
+        first.close()
+    except Exception:
+        first.abort()
+        raise
+
+    second = VideoWriter(
+        output, info, preset="ultrafast", codec=codec, rate_control="ABR",
+        bitrate_kbps=budget.video_bitrate_kbps, pass_number=2, passlogfile=stats)
+    try:
+        for frame in frames():
+            second.write(frame)
+        second.close()
+    except Exception:
+        second.abort()
+        raise
+
+    actual_bytes = os.path.getsize(output)
+    target_bytes = int(target_mb * 1_000_000)
+    assert actual_bytes <= target_bytes * 1.03
+    assert actual_bytes >= target_bytes * 0.65
+    output_info = probe(output)
+    assert output_info.audio_codec == "aac"
+    assert abs(output_info.duration - duration) <= 0.25
+
+
 def test_target_size_transcodes_incompatible_pcm_audio_to_aac(tmp_path):
     import subprocess
     from vwstudio.media import calculate_target_video_bitrate, find_ffmpeg, find_ffprobe
