@@ -488,3 +488,15 @@ All three completed both x265 passes, preserved the expected AAC output stream, 
 The fixture is intentionally simple, so x265 used only about 29% of the requested budget. This demonstrates an important property of target-size mode: it is a maximum-size budget, not a promise to pad or force a low-complexity video to occupy the entire target. These numbers validate only the two-pass path and ceiling safety for the completed cases; they do not establish target utilization on real footage. A noisy/high-detail fixture and a real long-form source are still needed.
 
 The latest documentation-only Windows workflow Run 46 completed successfully on `ebe89eaea8cba3f861394c94e1cf27bc95f7840f`. The latest code-bearing Windows validation remains Run 41: 64 passed, 1 skipped.
+
+
+### Higher-detail x265 target-utilization checks (2026-12-21)
+
+To address the under-filled low-complexity fixture, a deterministic 320×180 / 24 FPS `testsrc2` source with temporal+uniform noise (`noise=alls=28`) was encoded in two-pass x265 / ultrafast on Linux / FFmpeg 7.1.5. Both scenarios completed both passes, retained AAC audio, and stayed below the requested ceiling:
+
+| Duration | Audio | Target | Actual | Target used |
+|---:|---|---:|---:|---:|
+| 30 s | AAC copy | 32 MB | 29.46 MB | 92.0% |
+| 60 s | AAC copy | 64 MB | 59.65 MB | 93.2% |
+
+This is a better rate-control stress check than the low-complexity fixture, and it demonstrates useful target utilization without exceeding the budget. It is still synthetic 320×180 material, not representative broadcast footage or a full application export. No claim is made about DVD/BDR-sized output yet.
