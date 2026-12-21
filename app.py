@@ -1165,6 +1165,11 @@ class App(tk.Tk):
         if hasattr(self, "ex_vars"):
             codec = self.ex_vars["codec"].get()
             mode = self.ex_vars["rate_control"].get()
+            tier_note = ""
+            if codec == "x265":
+                tier_note = (" · HEVC Main tier only (encoder may cap video bitrate)"
+                             if self.ex_vars["hevc_tier"].get() == "main"
+                             else " · HEVC Auto (Main first, High if needed)")
             try:
                 target = (f"QP {self.ex_vars['qp'].get()}" if mode == "CQP"
                           else f"{self.ex_vars['bitrate_kbps'].get()} kb/s")
@@ -1192,11 +1197,11 @@ class App(tk.Tk):
                 except (TypeError, ValueError, tk.TclError) as e:
                     target = f"invalid target size: {e}"
                 lines.append(f"- {codec} · target-size export: {target} · two-pass ABR · "
-                             f"{self.ex_vars['preset'].get()} preset")
+                             f"{self.ex_vars['preset'].get()} preset{tier_note}")
             else:
                 lines.append(f"- Encode with {codec} · {mode} ({target}) · "
                              f"{self.ex_vars['profile'].get()} profile / {self.ex_vars['level'].get()} level · "
-                             f"{self.ex_vars['preset'].get()} preset")
+                             f"{self.ex_vars['preset'].get()} preset{tier_note}")
         if self.regions:
             how = {"smart": "real background + AI fill", "inpaint": "fast fill", "blur": "blur"}[self._method_key()]
             lines.append(f"- Remove {len(self.regions)} logo area(s) ({how})")
