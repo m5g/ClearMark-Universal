@@ -315,6 +315,50 @@ def test_x265_cqp_merges_level_into_existing_encoder_parameters(monkeypatch, tmp
     writer._log.close()
 
 
+@pytest.mark.parametrize(("codec", "profile", "reported_profile", "pixel_format"), [
+    ("x264", "high", "High", "yuv420p"),
+    ("x265", "main", "Main", "yuv420p"),
+    ("x265", "main10", "Main 10", "yuv420p10le"),
+])
+def test_real_encoder_output_matches_selected_profile_and_pixel_format(
+        tmp_path, codec, profile, reported_profile, pixel_format):
+    """Check the encoded stream, not just the FFmpeg command-line options."""
+    import subprocess
+    from vwstudio.media import find_ffmpeg
+
+    ffmpeg = find_ffmpeg()
+    if not ffmpeg:
+        pytest.skip("FFmpeg is not installed")
+    encoder = "libx264" if codec == "x264" else "libx265"
+    available = subprocess.run(
+        [ffmpeg, "-hide_banner", "-encoders"],
+        capture_output=True, text=True, timeout=30)
+    if encoder not in (available.stdout + available.stderr):
+        pytest.skip(f"{encoder} is not available in this FFmpeg build")
+
+    info = VideoInfo(str(tmp_path / "source.mp4"), 320, 240, 24.0, "24/1", 12, 0.5, None)
+    output = str(tmp_path / f"{codec}-{profile}.mp4")
+    writer = VideoWriter(
+        output, info, codec=codec, preset="medium", profile=profile,
+        level="4.1" if profile != "main10" else "5.1", keep_audio=False)
+    try:
+        rng = np.random.default_rng(20261221)
+        for _ in range(info.frame_count):
+            writer.write(rng.integers(0, 256, (info.height, info.width, 3), dtype=np.uint8))
+        writer.close()
+    except Exception:
+        writer.abort()
+        raise
+
+    inspected = subprocess.run(
+        [ffmpeg, "-hide_banner", "-loglevel", "info", "-i", output,
+         "-frames:v", "1", "-f", "null", os.devnull],
+        capture_output=True, text=True, timeout=30)
+    assert inspected.returncode == 0, inspected.stderr
+    assert f"Video: {'h264' if codec == 'x264' else 'hevc'} ({reported_profile})" in inspected.stderr
+    assert pixel_format in inspected.stderr
+
+
 def test_old_export_quality_setting_migrates_to_cqp(tmp_path):
     import json
     from vwstudio.settings import load_settings
