@@ -840,3 +840,46 @@ def test_cli_parses_target_size_presets_and_custom_size():
     assert dvd.target_size == "DVD9"
     assert custom.target_size == "custom"
     assert custom.target_size_mb == 1234.5
+
+
+
+def test_two_pass_frame_count_mismatch_keeps_existing_destination(monkeypatch, tmp_path):
+    import vwstudio.pipeline as pipeline
+
+    info = VideoInfo("source.mp4", W, H, FPS, str(FPS), 3, 3 / FPS, None)
+    output = tmp_path / "existing.mp4"
+    output.write_bytes(b"previous output")
+    calls = {"frames": 0}
+
+    class FakeProcessor:
+        def frames(self):
+            calls["frames"] += 1
+            count = 3 if calls["frames"] == 1 else 2
+            for _ in range(count):
+                yield np.zeros((H, W, 3), np.uint8)
+
+    class FakeProc:
+        def poll(self):
+            return 0
+
+    class FakeWriter:
+        def __init__(self, path, *args, **kwargs):
+            self.out_path = path
+            self.proc = FakeProc()
+            self.pass_number = kwargs.get("pass_number")
+        def write(self, frame):
+            pass
+        def close(self):
+            if self.pass_number == 2:
+                with open(self.out_path, "wb") as fh:
+                    fh.write(b"new incomplete output")
+        def abort(self):
+            pass
+
+    monkeypatch.setattr(pipeline, "VideoWriter", FakeWriter)
+    with pytest.raises(RuntimeError, match="frame count mismatch"):
+        export_video(info, str(output), FakeProcessor(), rate_control="ABR",
+                     bitrate_kbps=900, two_pass=True)
+
+    assert output.read_bytes() == b"previous output"
+    assert not (tmp_path / "existing.mp4.part.mp4").exists()
