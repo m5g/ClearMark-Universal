@@ -749,10 +749,12 @@ def test_two_pass_writer_commands_separate_analysis_from_final_mux(
     import vwstudio.media as media
 
     commands = []
+    process_kwargs = []
 
     class FakeProcess:
         def __init__(self, cmd, **kwargs):
             commands.append(cmd)
+            process_kwargs.append(kwargs)
             self.stdin = io.BytesIO()
 
     monkeypatch.setattr(media, "find_ffmpeg", lambda: "ffmpeg")
