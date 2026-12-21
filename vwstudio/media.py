@@ -268,7 +268,12 @@ class VideoWriter:
         if rate_control == "ABR":
             cmd += ["-b:v:0", f"{int(bitrate_kbps)}k"]
             if pass_number is not None:
-                cmd += ["-pass", str(pass_number), "-passlogfile", passlogfile]
+                if codec == "x264":
+                    cmd += ["-pass", str(pass_number), "-passlogfile", passlogfile]
+                else:
+                    # Use x265's native two-pass options for compatibility with
+                    # FFmpeg builds predating generic libx265 -pass support.
+                    cmd += ["-x265-params", f"pass={pass_number}:stats={passlogfile}"]
         elif rate_control == "CQP":
             if codec == "x264":
                 cmd += ["-qp", str(int(qp))]
