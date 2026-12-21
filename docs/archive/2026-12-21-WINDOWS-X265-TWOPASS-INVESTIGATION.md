@@ -113,7 +113,7 @@ A separate command-level harness in the assistant Linux environment also passed 
 | x264 | 12 s | PCM → AAC | 12 MB | 9.20 MB | 76.7% |
 | x265 | 6 s | AAC copy | 8 MB | 6.58 MB | 82.2% |
 | x265 | 6 s | PCM → AAC | 8 MB | 6.51 MB | 81.4% |
-| x265 | 12 s | AAC copy | 12 MB | 9.31 MB | 77.6% |
+| x265 | 12 s | AAC copy | 12 MB | 10.38 MB | 86.5% |
 | x265 | 12 s | PCM → AAC | 12 MB | 10.18 MB | 84.9% |
 
 All outputs stayed below the requested ceiling. The 1 MB fixed reserve is proportionally significant for these small synthetic targets, so they intentionally under-fill the budget. This is safe-budget validation, not a byte-exact size claim. On disc-sized targets the fixed reserve is proportionally much smaller.
