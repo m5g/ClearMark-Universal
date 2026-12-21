@@ -1967,3 +1967,40 @@ def test_video_writer_closes_stderr_log_when_wait_fails():
         writer.close()
 
     assert log.closed
+
+
+def test_final_progress_callback_failure_does_not_report_committed_export_as_failed(
+        monkeypatch, tmp_path):
+    import vwstudio.pipeline as pipeline
+
+    info = VideoInfo("source.mp4", W, H, FPS, str(FPS), 1, 1 / FPS, None)
+    output = tmp_path / "committed.mp4"
+
+    class FakeProcessor:
+        def frames(self):
+            yield np.zeros((H, W, 3), np.uint8)
+
+    class FinishedProc:
+        def poll(self):
+            return 0
+
+    class FakeWriter:
+        def __init__(self, path, *args, **kwargs):
+            self.out_path = path
+            self.proc = FinishedProc()
+        def write(self, frame):
+            pass
+        def close(self):
+            with open(self.out_path, "wb") as stream:
+                stream.write(b"valid encoded output")
+        def abort(self):
+            raise AssertionError("completed writer must not be aborted")
+
+    def broken_progress(_current, _total):
+        raise RuntimeError("synthetic UI callback failure")
+
+    monkeypatch.setattr(pipeline, "VideoWriter", FakeWriter)
+    result = export_video(info, str(output), FakeProcessor(), progress=broken_progress)
+
+    assert result == str(output)
+    assert output.read_bytes() == b"valid encoded output"
