@@ -146,8 +146,11 @@ def export_video(info: VideoInfo, out_path: str, processor: Processor, crf: int 
                         progress(first_count, max(1, info.frame_count * 2))
                 writer.close()
             except Exception:
-                if writer.proc.poll() is None:
-                    writer.abort()
+                try:
+                    if writer.proc.poll() is None:
+                        writer.abort()
+                except Exception:
+                    pass
                 raise
             if first_count <= 0:
                 raise RuntimeError("Two-pass analysis produced no frames")
@@ -172,8 +175,11 @@ def export_video(info: VideoInfo, out_path: str, processor: Processor, crf: int 
                         progress(first_count + second_count, max(1, info.frame_count * 2))
                 writer.close()
             except Exception:
-                if writer.proc.poll() is None:
-                    writer.abort()
+                try:
+                    if writer.proc.poll() is None:
+                        writer.abort()
+                except Exception:
+                    pass
                 raise
             if second_count != first_count:
                 raise RuntimeError(
@@ -198,8 +204,11 @@ def export_video(info: VideoInfo, out_path: str, processor: Processor, crf: int 
                     raise RuntimeError("Export produced no frames; check that the source video is readable")
                 writer.close()
             except Exception:
-                if writer.proc.poll() is None:
-                    writer.abort()
+                try:
+                    if writer.proc.poll() is None:
+                        writer.abort()
+                except Exception:
+                    pass
                 raise
 
         if cancel is not None and cancel.is_set():
