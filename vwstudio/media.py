@@ -232,6 +232,31 @@ _H264_LEVEL_LIMITS = {
     "6.1": (8355840, 139264),
     "6.2": (16711680, 139264),
 }
+# H.264 Table A-1 MaxBR/MaxCPB values. Values are in kbit/s and kbit.
+# High profile uses the Table A-2 NAL factor 1500/1200 = 1.25;
+# Baseline/Main use 1200/1200 = 1.0. "auto" uses the conservative factor.
+_H264_LEVEL_RATE_LIMITS = {
+    "3.0": (10000, 10000),
+    "3.1": (14000, 14000),
+    "4.0": (20000, 25000),
+    "4.1": (50000, 62500),
+    "5.0": (135000, 135000),
+    "5.1": (240000, 240000),
+    "5.2": (240000, 240000),
+    "6.0": (240000, 240000),
+    "6.1": (480000, 480000),
+    "6.2": (800000, 800000),
+}
+
+
+def h264_vbv_limits(level: str, profile: str = "auto") -> tuple[int, int]:
+    """Return conservative H.264 VBV maxrate (kbit/s) and CPB size (kbit)."""
+    values = _H264_LEVEL_RATE_LIMITS.get(str(level).lower())
+    if values is None:
+        raise ValueError(f"Unsupported H.264 level: {level}")
+    factor = 1.25 if str(profile).lower() == "high" else 1.0
+    return tuple(int(round(value * factor)) for value in values)
+
 _HEVC_LEVEL_LIMITS = {
     "3.0": (552960, 16588800),
     "3.1": (983040, 33177600),
@@ -333,7 +358,21 @@ class VideoWriter:
             raise ValueError("ABR bitrate must be greater than zero")
         # Both encoders use even dimensions for the selected 4:2:0 pixel formats.
         self.w, self.h = info.width - info.width % 2, info.height - info.height % 2
+        level = str(level).lower()
         validate_encoder_level(codec, level, self.w, self.h, info.fps)
+        if level != "auto" and rate_control == "CQP":
+            raise ValueError(
+                f"{codec} CQP cannot enforce an explicit decoder level because it has no "
+                "peak-bitrate/CPB guarantee. Choose ABR or set Level to Auto."
+            )
+        h264_vbv = None
+        if codec == "x264" and level != "auto":
+            h264_vbv = h264_vbv_limits(level, profile)
+            if rate_control == "ABR" and int(bitrate_kbps) > h264_vbv[0]:
+                raise ValueError(
+                    f"ABR target {int(bitrate_kbps)} kb/s exceeds H.264 level {level} "
+                    f"VBV maximum {h264_vbv[0]} kb/s for the selected profile."
+                )
         ext = os.path.splitext(out_path)[1].lower()
 
         cmd = [ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
@@ -390,6 +429,17 @@ class VideoWriter:
                     cmd += ["-x264-params", "cabac=1"]
                 elif profile == "high":
                     cmd += ["-x264-params", "cabac=1:8x8dct=1"]
+        if h264_vbv is not None:
+            maxrate_kbps, bufsize_kbits = h264_vbv
+            vbv_params = (
+                f"vbv-maxrate={maxrate_kbps}:vbv-bufsize={bufsize_kbits}:nal-hrd=vbr"
+            )
+            try:
+                params_index = cmd.index("-x264-params")
+            except ValueError:
+                cmd += ["-x264-params", vbv_params]
+            else:
+                cmd[params_index + 1] += ":" + vbv_params
         if level and level != "auto":
             if codec == "x265":
                 # libx265 does not expose FFmpeg's generic -level option.
