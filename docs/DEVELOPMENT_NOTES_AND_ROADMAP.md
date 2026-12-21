@@ -678,3 +678,34 @@ Follow-up command-line tests used the same level/profile/rate-control options as
 
 These experiments confirm a codec asymmetry: x265 actively constrains ABR against the selected tier/level and rejects CQP with an explicit level; x264 accepts explicit level with ABR/CQP but does not automatically add VBV. For x264, the next implementation should derive profile-aware VBV maxrate and CPB buffer limits from the selected level and verify the resulting stream. For x265, preserve its own level/tier logic, but decide whether to expose tier selection or display the actual tier selected. Do not equate x265's ABR cap with complete CPB conformance when no VBV/HRD envelope is configured.
 
+
+## H.264 VBV / HRD enforcement and explicit-level rate-control policy (2026-12-21)
+
+### Findings carried into implementation
+
+- x264 ignores VBV when using constant QP (`VBV is incompatible with constant QP, ignored`). Therefore merely adding maxrate/bufsize to CQP would be misleading. The application now rejects CQP whenever an explicit decoder level is selected, for both x264 and x265. CQP remains available with Level Auto.
+- For H.264, FFmpeg's level descriptor table provides MaxBR/MaxCPB values, and its profile-factor table applies a 1.25 NAL bitrate factor to High profile versus 1.0 for Baseline/Main. The application uses these values to derive a profile-aware VBV envelope.
+- For H.264 profile Auto, the application deliberately uses the stricter Baseline/Main envelope rather than assuming High profile. Explicit High profile receives the 1.25 factor.
+- With an explicit H.264 level, x264 now receives `vbv-maxrate`, `vbv-bufsize`, and `nal-hrd=vbr` on every encode pass, including both passes of ABR and CRF compatibility paths. ABR average target above the computed VBV maxrate is rejected before FFmpeg starts.
+- GUI level selection now restricts rate-control choices to ABR; selecting an explicit level while CQP was active switches the mode to ABR. CQP returns as an option with Level Auto. CLI rejects CQP + explicit level with a clear parser error. `VideoWriter` also validates the combination for all callers.
+- x265 retains its native level/tier management: ABR may be capped by x265 according to its selected tier; CQP + explicit level is rejected early rather than surfacing as an encoder startup failure.
+
+### Validation performed
+
+- Direct FFmpeg 7.1.5 two-pass x264 test at High profile / Level 4.1 completed both passes with ABR 2,500 kb/s and VBV 62,500 kb/s maxrate / 78,125 kbit buffer.
+- FFprobe reported the actual output as H.264 High, Level 4.1, approximately 2,499 kb/s average.
+- FFmpeg `trace_headers` confirmed `level_idc = 41` and `nal_hrd_parameters_present_flag = 1`; the HRD syntax carried the expected scaled max-rate and CPB values.
+- A separate x264 CRF + VBV + HRD command also encoded successfully and signalled HRD.
+- An earlier direct test confirmed x264 CQP logs that VBV is ignored; the new early validation prevents this invalid combination in the application.
+- Automated tests were added/updated for profile-specific VBV arithmetic, CQP rejection for both codecs, ABR target overflow rejection, command construction, and actual H.264 HRD signaling in real encoder output. Windows x64 CI is pending.
+
+### Limits and caveats
+
+This materially improves H.264 level handling, but it is not a blanket claim of complete H.264 conformance. The existing geometry checker still does not validate every DPB, motion-vector, compression-ratio, or profile-specific constraint. H.264 HRD signaling plus VBV controls addresses the bitrate/CPB side; all other applicable constraints still require separate validation. For HEVC, automatic High-tier behavior remains in effect and the application still has no explicit Main/High tier selector or GUI display of the final signalled tier. That is the next audit item.
+
+### References
+
+- FFmpeg H.264 level descriptors and profile bitrate factors: https://www.ffmpeg.org/doxygen/4.1/h264__levels_8c_source.html
+- ITU-T H.264 Annex A, Tables A-1/A-2: https://www.itu.int/rec/T-REC-H.264 and https://hlevkin.com/hlevkin/Standards/H.264-201602-LatestStandards.pdf
+- FFmpeg/libx264 parameter example for VBV and HRD: https://ffmpeg.org/pipermail/ffmpeg-devel/2023-August/313542.html
+- x265 level/tier/rate-control behavior: https://github.com/videolan/x265/blob/master/source/encoder/level.cpp and https://x265.readthedocs.io/en/latest/cli.html
