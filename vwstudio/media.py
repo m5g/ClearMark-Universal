@@ -311,10 +311,8 @@ class VideoWriter:
         if getattr(self, "_cwd", None):
             # Relative x265 stats filename is now safe; keep media inputs/outputs
             # absolute because the working directory changes for this process.
-            cmd = [os.path.abspath(arg) if index in () else arg
-                   for index, arg in enumerate(cmd)]
             for index, arg in enumerate(cmd):
-                if arg == "-i" and index + 1 < len(cmd):
+                if arg == "-i" and index + 1 < len(cmd) and cmd[index + 1] != "-":
                     cmd[index + 1] = os.path.abspath(cmd[index + 1])
             if cover_image:
                 cmd = [os.path.abspath(arg) if arg == cover_image else arg for arg in cmd]
