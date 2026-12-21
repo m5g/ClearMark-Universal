@@ -976,4 +976,4 @@ Changes on `feature/mask-preview-multimask`:
 
 This is a lifecycle hardening change, not proof that an OS process can always be terminated after the operating system refuses the kill request. The abort path still makes the reap attempt and closes owned resources; a failed process-control operation is surfaced to the caller.
 
-Validation status: code and tests have been committed to the private working branch. A Windows x64 / Python 3.12 CI run is the next verification gate. The previous verified gate remains **126 passed, 1 skipped** (run 50891432987). GUI interaction and representative long-form footage validation remain outstanding.
+Validation status: code and tests have been committed to the private working branch. The final Windows x64 / Python 3.12 verification run is triggered by the latest documentation commit after all code and tests were committed. The previous verified gate remains **126 passed, 1 skipped** (run 50891432987). GUI interaction and representative long-form footage validation remain outstanding.
