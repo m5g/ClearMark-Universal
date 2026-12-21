@@ -734,3 +734,94 @@ def test_probe_reads_audio_stream_bitrate(monkeypatch, tmp_path):
     info = media.probe(str(tmp_path / "source.mp4"))
     assert info.audio_codec == "aac"
     assert info.audio_bitrate_kbps == 192
+
+
+
+@pytest.mark.parametrize("codec,encoder", [("x264", "libx264"), ("x265", "libx265")])
+def test_two_pass_writer_commands_separate_analysis_from_final_mux(
+        monkeypatch, tmp_path, codec, encoder):
+    import io
+    import vwstudio.media as media
+
+    commands = []
+
+    class FakeProcess:
+        def __init__(self, cmd, **kwargs):
+            commands.append(cmd)
+            self.stdin = io.BytesIO()
+
+    monkeypatch.setattr(media, "find_ffmpeg", lambda: "ffmpeg")
+    monkeypatch.setattr(media.subprocess, "Popen", FakeProcess)
+    info = VideoInfo(str(tmp_path / "source.mp4"), W, H, FPS, str(FPS), N, N / FPS, "aac")
+    stats = str(tmp_path / "stats")
+
+    first = VideoWriter(os.devnull, info, codec=codec, rate_control="ABR",
+                        bitrate_kbps=2400, pass_number=1, passlogfile=stats)
+    second = VideoWriter(str(tmp_path / "final.mp4"), info, codec=codec, rate_control="ABR",
+                         bitrate_kbps=2400, pass_number=2, passlogfile=stats)
+
+    analysis, final = commands
+    assert encoder in analysis and encoder in final
+    assert analysis[analysis.index("-pass") + 1] == "1"
+    assert final[final.index("-pass") + 1] == "2"
+    assert analysis[analysis.index("-passlogfile") + 1] == stats
+    assert final[final.index("-passlogfile") + 1] == stats
+    assert "-an" in analysis
+    assert "-f" in analysis and analysis[analysis.index("-f") + 1] == "null"
+    assert analysis[-1] == os.devnull
+    assert str(tmp_path / "source.mp4") not in analysis
+    assert str(tmp_path / "source.mp4") in final
+    assert "-c:a" in final
+    assert str(tmp_path / "final.mp4") == final[-1]
+    first._log.close()
+    second._log.close()
+
+
+def test_two_pass_export_reprocesses_frames_and_replaces_output(monkeypatch, tmp_path):
+    import vwstudio.pipeline as pipeline
+
+    info = VideoInfo("source.mp4", W, H, FPS, str(FPS), 3, 3 / FPS, None)
+    output = str(tmp_path / "result.mp4")
+    calls = []
+
+    class FakeProcessor:
+        def frames(self):
+            calls.append("frames")
+            for _ in range(3):
+                yield np.zeros((H, W, 3), np.uint8)
+
+    class FakeProc:
+        def poll(self):
+            return 0
+
+    class FakeWriter:
+        def __init__(self, path, *args, **kwargs):
+            self.out_path = path
+            self.proc = FakeProc()
+            self.written = 0
+            self.pass_number = kwargs.get("pass_number")
+            calls.append(("writer", self.pass_number))
+        def write(self, frame):
+            self.written += 1
+        def close(self):
+            if self.pass_number == 2:
+                with open(self.out_path, "wb") as fh:
+                    fh.write(b"encoded")
+        def abort(self):
+            pass
+
+    monkeypatch.setattr(pipeline, "VideoWriter", FakeWriter)
+    result = export_video(info, output, FakeProcessor(), rate_control="ABR",
+                          bitrate_kbps=900, two_pass=True)
+
+    assert result == output
+    assert calls.count("frames") == 2
+    assert calls.count(("writer", 1)) == 1
+    assert calls.count(("writer", 2)) == 1
+    assert open(output, "rb").read() == b"encoded"
+
+
+def test_two_pass_export_rejects_non_abr(tmp_path):
+    info = VideoInfo("source.mp4", W, H, FPS, str(FPS), 3, 3 / FPS, None)
+    with pytest.raises(ValueError, match="only with ABR"):
+        export_video(info, str(tmp_path / "out.mp4"), object(), rate_control="CQP", two_pass=True)
