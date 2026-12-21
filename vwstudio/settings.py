@@ -21,6 +21,7 @@ class ExportSettings:
     target_size_mb: float = 4480.0      # decimal MB; used by custom mode
     profile: str = "auto"
     level: str = "auto"
+    hevc_tier: str = "auto"            # auto = Main first, High if needed; main = Main only
     preset: str = "medium"
     keep_audio: bool = True
     embed_cover: bool = True
@@ -40,7 +41,7 @@ class AppSettings:
     removal_expand: int = 3
     auto_shape: bool = True
     saved_regions: dict = field(default_factory=dict)   # "WxH" -> [LogoRegion.to_dict()]
-    version: int = 4
+    version: int = 5
 
 
 def _merge(cls, data: dict):
