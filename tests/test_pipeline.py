@@ -467,6 +467,19 @@ def test_hevc_auto_tier_rejects_target_above_available_maxrate(level, target):
         hevc_vbv_limits(level, "auto", target)
 
 
+def test_x265_abr_rejects_target_above_high_tier_before_ffmpeg(monkeypatch, tmp_path):
+    import vwstudio.media as media
+
+    started = []
+    monkeypatch.setattr(media, "find_ffmpeg", lambda: "ffmpeg")
+    monkeypatch.setattr(media.subprocess, "Popen", lambda *a, **k: started.append(a))
+    info = VideoInfo(str(tmp_path / "source.mp4"), W, H, FPS, str(FPS), N, N / FPS, None)
+    with pytest.raises(ValueError, match="High-tier maximum 100000"):
+        VideoWriter(str(tmp_path / "out.mp4"), info, codec="x265", rate_control="ABR",
+                    bitrate_kbps=100001, level="5.0", hevc_tier="auto", keep_audio=False)
+    assert not started
+
+
 @pytest.mark.parametrize(("codec", "level", "tier", "message"), [
     ("x265", "auto", "main", "Select an explicit HEVC level"),
     ("x264", "5.0", "main", "only available with x265"),
@@ -513,6 +526,9 @@ def test_x265_main_tier_is_preserved_in_both_two_pass_commands(
     assert f"pass={pass_number}" in params
     assert "level-idc=5.0" in params
     assert "high-tier=0" in params
+    assert "vbv-maxrate=25000" in params
+    assert "vbv-bufsize=25000" in params
+    assert "hrd=1" in params
     writer._log.close()
 
 
