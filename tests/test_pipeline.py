@@ -362,6 +362,9 @@ def test_x265_abr_main10_export_command(monkeypatch, tmp_path):
     assert cmd[cmd.index("-profile:v:0") + 1] == "main10"
     assert "level-idc=5.1" in cmd[cmd.index("-x265-params") + 1]
     assert "high-tier=1" in cmd[cmd.index("-x265-params") + 1]
+    assert "vbv-maxrate=40000" in cmd[cmd.index("-x265-params") + 1]
+    assert "vbv-bufsize=40000" in cmd[cmd.index("-x265-params") + 1]
+    assert "hrd=1" in cmd[cmd.index("-x265-params") + 1]
     assert cmd[cmd.index("-pix_fmt:v:0") + 1] == "yuv420p10le"
     assert cmd[cmd.index("-tag:v:0") + 1] == "hvc1"
     writer._log.close()
@@ -370,9 +373,12 @@ def test_x265_abr_main10_export_command(monkeypatch, tmp_path):
 
 
 
-@pytest.mark.parametrize(("tier", "expected_param"), [("auto", "high-tier=1"), ("main", "high-tier=0")])
+@pytest.mark.parametrize(
+    ("tier", "expected_param", "expected_maxrate", "expected_bufsize"),
+    [("auto", "high-tier=1", 100000, 100000),
+     ("main", "high-tier=0", 25000, 25000)])
 def test_x265_tier_policy_is_explicit_in_encoder_parameters(
-        monkeypatch, tmp_path, tier, expected_param):
+        monkeypatch, tmp_path, tier, expected_param, expected_maxrate, expected_bufsize):
     import io
     import vwstudio.media as media
 
@@ -393,6 +399,9 @@ def test_x265_tier_policy_is_explicit_in_encoder_parameters(
     params = commands[0][commands[0].index("-x265-params") + 1]
     assert "level-idc=5.0" in params
     assert expected_param in params
+    assert f"vbv-maxrate={expected_maxrate}" in params
+    assert f"vbv-bufsize={expected_bufsize}" in params
+    assert "hrd=1" in params
     writer._log.close()
 
 
@@ -436,6 +445,26 @@ def test_real_x265_output_signals_selected_tier_and_level(tmp_path, tier, expect
     level_ids = re.findall(r"general_level_idc\s+[01]{8} = (\d+)", trace.stderr)
     assert tier_flags and all(flag == expected_flag for flag in tier_flags[:2]), trace.stderr
     assert level_ids and all(value == "150" for value in level_ids[:2]), trace.stderr
+    assert re.search(r"vui_hrd_parameters_present_flag\s+\d+ = 1", trace.stderr), trace.stderr
+    assert re.search(r"nal_hrd_parameters_present_flag\s+\d+ = 1", trace.stderr), trace.stderr
+
+
+def test_hevc_vbv_limits_select_tier_from_target_and_level():
+    from vwstudio.media import hevc_vbv_limits
+
+    assert hevc_vbv_limits("5.0", "auto", 20000) == (25000, 25000, "main")
+    assert hevc_vbv_limits("5.0", "auto", 47800) == (100000, 100000, "high")
+    assert hevc_vbv_limits("5.0", "main", 47800) == (25000, 25000, "main")
+    assert hevc_vbv_limits("5.1", "auto", 47800) == (160000, 160000, "high")
+    assert hevc_vbv_limits("4.1", "auto", 47800) == (50000, 50000, "high")
+
+
+@pytest.mark.parametrize(("level", "target"), [("5.0", 100001), ("3.1", 10001)])
+def test_hevc_auto_tier_rejects_target_above_available_maxrate(level, target):
+    from vwstudio.media import hevc_vbv_limits
+
+    with pytest.raises(ValueError, match="exceeds HEVC level"):
+        hevc_vbv_limits(level, "auto", target)
 
 
 @pytest.mark.parametrize(("codec", "level", "tier", "message"), [
