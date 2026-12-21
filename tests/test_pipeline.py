@@ -679,3 +679,58 @@ def test_target_size_budget_rejects_impossible_audio_budget():
     info = VideoInfo("source.mp4", W, H, FPS, str(FPS), 1000, 100.0, "pcm_s16le", 1536)
     with pytest.raises(ValueError, match="too small"):
         calculate_target_video_bitrate(info, 1.0)
+
+
+
+def test_target_size_settings_round_trip_and_legacy_defaults(tmp_path):
+    import json
+    from vwstudio.settings import AppSettings, load_settings, save_settings
+
+    path = tmp_path / "settings.json"
+    settings = AppSettings()
+    settings.export.target_size_mode = "DVD9"
+    settings.export.target_size_mb = 8150.0
+    save_settings(settings, str(path))
+
+    loaded = load_settings(str(path))
+    assert loaded.export.target_size_mode == "DVD9"
+    assert loaded.export.target_size_mb == 8150.0
+    assert loaded.version == 4
+
+    legacy = tmp_path / "legacy.json"
+    legacy.write_text(json.dumps({"version": 3, "export": {"codec": "x265"}}), encoding="utf-8")
+    migrated = load_settings(str(legacy))
+    assert migrated.export.target_size_mode == "off"
+    assert migrated.export.target_size_mb == 4480.0
+
+
+def test_probe_reads_audio_stream_bitrate(monkeypatch, tmp_path):
+    import vwstudio.media as media
+
+    class FakeCapture:
+        def __init__(self, path):
+            self.calls = 0
+        def isOpened(self):
+            return True
+        def read(self):
+            self.calls += 1
+            return (True, np.zeros((H, W, 3), np.uint8)) if self.calls == 1 else (False, None)
+        def get(self, prop):
+            if prop == cv2.CAP_PROP_FPS:
+                return FPS
+            if prop == cv2.CAP_PROP_FRAME_COUNT:
+                return N
+            return 0
+        def release(self):
+            pass
+
+    monkeypatch.setattr(media.cv2, "VideoCapture", FakeCapture)
+    monkeypatch.setattr(media, "find_ffprobe", lambda: "ffprobe")
+    monkeypatch.setattr(media, "_ffprobe_streams", lambda path: [
+        {"codec_type": "video", "avg_frame_rate": str(FPS)},
+        {"codec_type": "audio", "codec_name": "aac", "bit_rate": "192000"},
+    ])
+
+    info = media.probe(str(tmp_path / "source.mp4"))
+    assert info.audio_codec == "aac"
+    assert info.audio_bitrate_kbps == 192
