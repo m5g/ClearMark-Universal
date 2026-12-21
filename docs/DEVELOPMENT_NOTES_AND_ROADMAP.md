@@ -570,3 +570,45 @@ Commits:
 
 
 CI status correction: the Windows run started for the profile/pixel-format test commit was cancelled during runner setup when subsequent branch updates arrived; the test step never ran. A fresh run is not currently visible for the latest test commit. Therefore the new integration tests and profile-preservation fix are **not yet CI-verified**. The independent Linux FFmpeg command checks above passed, but they are not a substitute for the Windows x64 gate.
+
+
+
+### Explicit codec-level geometry validation (2026-12-21)
+
+The level setting was previously forwarded to FFmpeg without checking whether the selected level could support the actual output frame dimensions and frame rate. This could produce a file whose signalled level was too low for the picture geometry.
+
+Added `validate_encoder_level()`, called by `VideoWriter` before FFmpeg is launched:
+- H.264 checks macroblocks per picture, macroblocks per second, and the H.264 maximum picture-dimension constraints from Table A-1.
+- HEVC checks luma samples per picture and luma samples per second against the supported level limits.
+- `Auto` remains unrestricted and lets the encoder select a level.
+- Explicit unsupported level values fail clearly.
+- This is a geometry/rate sanity check, **not a complete conformance validator**. DPB/reference-frame use, CPB/VBV, bitrate tier and other bitstream constraints are not all configured or enforced by the current application.
+
+The user's sample source is 1920×1456 at 25 FPS. For this geometry:
+- H.264 uses 120×91 = 10,920 macroblocks per frame; Level 4.1 allows 8,192, so H.264 Level 4.1 is too low. Level 5.0 passes the geometry/rate checks.
+- HEVC uses 2,795,520 luma samples per frame; Level 4.1 allows 2,228,224, so HEVC Level 4.1 is too low. Level 5.0 passes the geometry/rate checks.
+- Standard 1920×1080 at 25 FPS remains within H.264 Level 4.1 geometry limits; 1920×1080 at 60 FPS exceeds HEVC Level 4.0 sample-rate limit but fits Level 4.1.
+
+Added tests for:
+- insufficient H.264 frame size, macroblock rate and dimension constraints;
+- insufficient HEVC picture size and luma sample rate;
+- valid levels and Auto;
+- rejection by `VideoWriter` before FFmpeg starts.
+
+The GUI hint now explains that explicit levels are checked against frame size and frame rate. The Main10 profile continues to select `yuv420p10le`; Main remains `yuv420p`.
+
+Reference tables:
+- ITU-T H.264, Table A-1: https://www.itu.int/rec/T-REC-H.264
+- ITU-T H.265, Tables A.1/A.9: https://www.itu.int/rec/T-REC-H.265
+- FFmpeg's H.264 level table and geometry/rate checks: https://www.ffmpeg.org/doxygen/4.4/h264__levels_8c_source.html
+
+The previous Windows x64 CI gate on commit `ec26fcb9733adc4719bad58e8f692e3a5a326a9d` passed **86 tests, 1 skipped** (38.60 seconds). It includes the real-output H.264/HEVC profile and pixel-format checks, including the ultrafast H.264 profile-preservation fix. The new explicit level-geometry validation tests are a subsequent change and require their own Windows CI result.
+
+Code commits:
+- `9d6f94d1a8534b66da48bfb1ab49bf08fac147c4` — add H.264/HEVC level geometry checks.
+- `2b3b0125831f8a855fe780dc898a02e083ebe254` — apply checks before encoder startup.
+- `d296508b04aecbe804182b2d639c569ca5c02ea0` — include H.264 dimension constraints.
+- `3a13ed7e55cb583ec428e056aae72451bbf27e3a` — add level geometry tests.
+- `682d471736e53fff45b86bf013312cbdb7c14b6e` — cover H.264 dimension constraint.
+- `685c77e58546b475efbeb7e3f536208064c0495f` — explain level checks in the GUI.
+- `73044781468b06aada9b6838351977465e42d54e` — ensure invalid levels are rejected before FFmpeg starts.
