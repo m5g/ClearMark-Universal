@@ -891,3 +891,48 @@ def test_two_pass_frame_count_mismatch_keeps_existing_destination(monkeypatch, t
 
     assert output.read_bytes() == b"previous output"
     assert not (tmp_path / "existing.mp4.part.mp4").exists()
+
+
+
+@pytest.mark.parametrize("codec,encoder", [("x264", "libx264"), ("x265", "libx265")])
+def test_real_ffmpeg_two_pass_smoke_when_encoder_available(tmp_path, codec, encoder):
+    import subprocess
+    from vwstudio.media import find_ffmpeg
+
+    ffmpeg = find_ffmpeg()
+    if not ffmpeg:
+        pytest.skip("FFmpeg is not installed")
+    probe = subprocess.run(
+        [ffmpeg, "-hide_banner", "-encoders"],
+        capture_output=True, text=True, timeout=30)
+    if encoder not in (probe.stdout + probe.stderr):
+        pytest.skip(f"{encoder} is not available in this FFmpeg build")
+
+    info = VideoInfo("synthetic-no-audio-source.mp4", 64, 64, 24.0, "24/1", 16, 16 / 24, None)
+
+    class SyntheticProcessor:
+        def frames(self):
+            rng = np.random.default_rng(20261221)
+            for index in range(info.frame_count):
+                frame = rng.integers(0, 256, (64, 64, 3), dtype=np.uint8)
+                frame[8:24, (index * 2) % 40:(index * 2) % 40 + 16] = 220
+                yield frame
+
+    output = str(tmp_path / f"two-pass-{codec}.mp4")
+    export_video(info, output, SyntheticProcessor(), codec=codec,
+                 rate_control="ABR", bitrate_kbps=500, preset="ultrafast",
+                 two_pass=True)
+
+    assert os.path.isfile(output)
+    assert os.path.getsize(output) > 0
+    cap = cv2.VideoCapture(output)
+    decoded = 0
+    try:
+        while True:
+            ok, _frame = cap.read()
+            if not ok:
+                break
+            decoded += 1
+    finally:
+        cap.release()
+    assert decoded == info.frame_count
