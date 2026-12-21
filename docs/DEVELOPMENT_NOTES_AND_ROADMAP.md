@@ -620,3 +620,49 @@ Validation follow-up: the first Windows run for the level-geometry work complete
 
 
 Final Windows gate for the level-geometry changes: Run 81 on commit `aeabb2466bbfe7e73647b51d0174215515236e82` completed successfully on Windows x64 / Python 3.12. Byte-compile and CLI smoke test passed; pytest result: **98 passed, 1 skipped in 39.13 seconds**. The single skip remains the ffprobe-dependent PCM integration test unavailable in the runner image. This run includes the corrected level-geometry tests, the actual H.264/HEVC profile/pixel-format integration checks, and the previous target-size/audio matrix.
+
+## Encoder level bitrate / CPB / tier audit (2026-12-21)
+
+A source-level and standards audit was performed after the geometry-only level validator. No encoder code was changed in this audit.
+
+### Current application behavior
+
+- GUI exposes CQP and ABR. CRF remains supported only as a legacy/programmatic VideoWriter mode; it is not offered in the GUI.
+- Target-size mode always selects two-pass ABR. Its calculated video bitrate is an average-rate target derived from the total file budget.
+- The GUI profile list is already codec-aware: x264 offers Auto/Baseline/Main/High; x265 offers Auto/Main/Main 10. The common level list is appropriate to both codecs.
+- There is no explicit HEVC tier selector and no user-configurable VBV maxrate/buffer-size control.
+- The existing level validator checks frame geometry and sample/MB rate only. It does not validate bitrate, CPB, DPB, or all profile-specific constraints.
+
+### Standards and encoder findings
+
+- H.264 level conformance includes MaxBR and MaxCPB, not just MaxFS/MaxMBPS. The normative table distinguishes profile-specific bitrate factors: High profile has different bitrate/CPB scaling from Baseline/Main. A single profile-independent bitrate table would therefore be incorrect.
+- HEVC level conformance includes Main/High tier MaxBR and MaxCPB limits. For example, Level 5 Main tier is 25 Mb/s and High tier is 100 Mb/s; Level 5.1 is 40/160 Mb/s. These are video-bitstream limits, not total-file or audio-inclusive bitrates.
+- x265 source explicitly shows that an explicit level interacts with rate control: it can cap ABR target bitrate to the selected level/tier maximum; CQP is treated as inconsistent with an explicit decoder level and is rejected; CRF may automatically enable VBV when no VBV limits were supplied. x265 High tier is enabled by default but only used when necessary and supported at that level.
+- Consequently, an average ABR target below MaxBR is not by itself proof of level conformance: peak rate and CPB behavior also matter. Likewise, CQP has no predictable bitrate ceiling.
+
+### Impact on the sample 1920×1456 / 25 fps / 64-minute source
+
+The previously calculated target-size video rates (about 8.8 Mb/s for DVD5, 16.2 Mb/s for DVD9, and 47.8–47.9 Mb/s for BDR25, depending on audio allocation) are average-rate budget estimates only.
+
+- The BDR25 average is above HEVC Level 5 Main-tier MaxBR (25 Mb/s) and Level 5.1 Main-tier MaxBR (40 Mb/s), but below the corresponding High-tier limits (100 and 160 Mb/s).
+- x265 default High-tier behavior may therefore select High tier for such an explicit level/ABR combination. The application currently does not expose or report that tier choice.
+- DVD5/DVD9 average targets are below HEVC Level 5 Main-tier MaxBR, but this alone does not establish CPB/peak-rate conformance.
+- H.264 level/profile bitrate ceilings differ from HEVC and must be taken from the correct profile-specific limits. High profile scaling must not be conflated with Baseline/Main.
+
+### Safe implementation direction
+
+Do not add a simplistic check that compares the ABR average target directly with MaxBR and calls the output compliant. First establish actual x264 behavior when -level is set without VBV, then add explicit VBV controls (maxrate/bufsize) with codec-specific mapping and tests if reliable enforcement is supported. For x265, test and document implicit tier selection and CQP rejection with explicit levels. A robust implementation should either:
+
+1. make explicit level + CQP an early, clear validation error for x265 (and determine the corresponding x264 behavior); or
+2. automatically configure a standards-appropriate VBV envelope and clearly explain that level/tier limits constrain peak rate, not merely average bitrate.
+
+Also add integration checks that inspect the resulting stream's signalled level/tier and verify actual encoder behavior under deliberately over-limit settings. Until then, keep the current validator described as geometry/rate sanity checking only, not full conformance validation.
+
+### References
+
+- ITU-T H.264 (02/2016), Annex A, Table A-1 and profile-specific factors in Table A-2: https://www.itu.int/rec/T-REC-H.264 and https://www.hlevkin.com/hlevkin/Standards/H.264-201602-LatestStandards.pdf
+- ITU-T H.265 (08/2021), Annex A, Tables A.8/A.9: https://www.itu.int/rec/T-REC-H.265 and https://ossrs.io/lts/zh-cn/assets/files/ITU-T-H.265-2021-c45943bf35462dd9b8a9c5afc19df5da.pdf
+- x265 level/tier/rate-control implementation: https://github.com/videolan/x265/blob/master/source/encoder/level.cpp
+- x265 CLI documentation for --high-tier: https://x265.readthedocs.io/en/stable/cli.html
+
+Audit status: research and source inspection complete; no code or GUI behavior changed. Next: controlled x264/x265 experiments for explicit-level ABR/CQP, then implement only after actual encoder behavior is verified.
