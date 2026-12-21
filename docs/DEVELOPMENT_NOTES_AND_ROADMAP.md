@@ -405,7 +405,7 @@ FFmpeg's libx265 rejected the stats parameter because the temporary stats prefix
 Commits:
 - `731c251cc03eaf14fc8bcc4b33c25ea7aa0b665a` — use a relative x265 stats path on Windows.
 - `e5a821706cce73c3db41b53996ac68760b414421` — preserve stdin while normalizing paths for the changed working directory.
-- The matching test update is committed immediately before the path-normalization follow-up on the same feature branch.
+- The matching regression-test update was committed after the two implementation commits on the same feature branch.
 
 ### Validation status and next action
 
