@@ -1670,3 +1670,78 @@ def test_export_video_rejects_unsupported_container_before_creating_output(tmp_p
         export_video(info, output, object())
     assert not os.path.exists(output)
     assert not os.path.exists(output + ".part.avi")
+
+
+def test_export_rejects_unreadable_source_before_encoding(monkeypatch, tmp_path):
+    import vwstudio.pipeline as pipeline
+
+    class ClosedCapture:
+        def isOpened(self):
+            return False
+        def release(self):
+            pass
+
+    monkeypatch.setattr(pipeline.cv2, "VideoCapture", lambda _path: ClosedCapture())
+    info = VideoInfo(str(tmp_path / "missing.mp4"), W, H, FPS, str(FPS), N, N / FPS, None)
+    processor = Processor(info)
+
+    with pytest.raises(RuntimeError, match="Could not open source video"):
+        list(processor.frames())
+
+
+def test_single_pass_export_rejects_empty_frame_stream(monkeypatch, tmp_path):
+    import vwstudio.pipeline as pipeline
+
+    info = VideoInfo("source.mp4", W, H, FPS, str(FPS), N, N / FPS, None)
+
+    class EmptyProcessor:
+        def frames(self):
+            return iter(())
+
+    class FakeProc:
+        def poll(self):
+            return 0
+
+    class FakeWriter:
+        def __init__(self, path, *args, **kwargs):
+            self.out_path = path
+            self.proc = FakeProc()
+        def write(self, frame):
+            raise AssertionError("no frame should be written")
+        def close(self):
+            raise AssertionError("empty stream must be rejected before close")
+        def abort(self):
+            pass
+
+    monkeypatch.setattr(pipeline, "VideoWriter", FakeWriter)
+    output = str(tmp_path / "empty.mp4")
+    with pytest.raises(RuntimeError, match="produced no frames"):
+        export_video(info, output, EmptyProcessor())
+    assert not os.path.exists(output)
+    assert not os.path.exists(output + ".part.mp4")
+
+
+def test_cover_temp_file_is_cleaned_when_cover_conversion_fails(monkeypatch, tmp_path):
+    import vwstudio.pipeline as pipeline
+
+    info = VideoInfo("source.mp4", W, H, FPS, str(FPS), N, N / FPS, None)
+    created = []
+    real_mkstemp = pipeline.tempfile.mkstemp
+
+    def tracking_mkstemp(*args, **kwargs):
+        result = real_mkstemp(*args, **kwargs)
+        created.append(result[1])
+        return result
+
+    class BrokenCover:
+        def convert(self, _mode):
+            raise RuntimeError("synthetic cover conversion failure")
+
+    monkeypatch.setattr(pipeline.tempfile, "mkstemp", tracking_mkstemp)
+    output = str(tmp_path / "cover-failure.mp4")
+    with pytest.raises(RuntimeError, match="synthetic cover conversion failure"):
+        export_video(info, output, object(), cover=BrokenCover())
+
+    assert len(created) == 1
+    assert not os.path.exists(created[0])
+    assert not os.path.exists(output)
