@@ -327,7 +327,7 @@ class VideoWriter:
     def __init__(self, out_path: str, info: VideoInfo, crf: int = 20, preset: str = "medium",
                  keep_audio: bool = True, cover_image: str | None = None, codec: str = "x264",
                  rate_control: str = "CRF", qp: int = 19, bitrate_kbps: int = 8000,
-                 profile: str = "auto", level: str = "auto",
+                 profile: str = "auto", level: str = "auto", hevc_tier: str = "auto",
                  pass_number: int | None = None, passlogfile: str | None = None):
         ffmpeg = find_ffmpeg()
         if not ffmpeg:
@@ -359,6 +359,11 @@ class VideoWriter:
         # Both encoders use even dimensions for the selected 4:2:0 pixel formats.
         self.w, self.h = info.width - info.width % 2, info.height - info.height % 2
         level = str(level).lower()
+        hevc_tier = str(hevc_tier).lower()
+        if hevc_tier not in ("auto", "main"):
+            raise ValueError("HEVC tier must be 'auto' or 'main'")
+        if codec == "x264" and hevc_tier != "auto":
+            raise ValueError("HEVC tier selection is only available with x265")
         validate_encoder_level(codec, level, self.w, self.h, info.fps)
         if level != "auto" and rate_control == "CQP":
             raise ValueError(
@@ -452,6 +457,17 @@ class VideoWriter:
                     cmd[params_index + 1] += f":level-idc={level}"
             else:
                 cmd += ["-level:v:0", level]
+        if codec == "x265":
+            # x265 prefers Main tier and selects High only when the requested
+            # bitrate/CPB needs it and the chosen level permits it. "main"
+            # disables that fallback and lets x265 constrain ABR to Main tier.
+            tier_param = "high-tier=0" if hevc_tier == "main" else "high-tier=1"
+            try:
+                params_index = cmd.index("-x265-params")
+            except ValueError:
+                cmd += ["-x265-params", tier_param]
+            else:
+                cmd[params_index + 1] += ":" + tier_param
         cmd += ["-pix_fmt:v:0", pix_fmt]
         if codec == "x265" and ext in (".mp4", ".m4v", ".mov"):
             cmd += ["-tag:v:0", "hvc1"]
