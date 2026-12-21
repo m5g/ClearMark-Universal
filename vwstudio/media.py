@@ -273,7 +273,8 @@ class VideoWriter:
                 else:
                     # Use x265's native two-pass options for compatibility with
                     # FFmpeg builds predating generic libx265 -pass support.
-                    cmd += ["-x265-params", f"pass={pass_number}:stats={passlogfile}"]
+                    cmd += ["-x265-params", f"pass={pass_number}",
+                            "-x265-stats", passlogfile]
         elif rate_control == "CQP":
             if codec == "x264":
                 cmd += ["-qp", str(int(qp))]
