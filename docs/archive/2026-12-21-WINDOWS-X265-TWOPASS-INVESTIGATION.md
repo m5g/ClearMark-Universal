@@ -444,3 +444,53 @@ Windows x64 / Python 3.12 workflow run **50861939645** completed successfully on
 - The one skip remains the pre-existing ffprobe-dependent PCM integration test; the PCM-to-AAC target-size matrix is independently covered.
 
 GUI was not launched interactively. The selector, codec/level gating, persistence, and summary text have source-level review; encoder, CLI and pipeline paths have automated coverage.
+
+## HEVC ABR VBV / CPB and HRD signaling (2026-12-21)
+
+### Gap found after tier selection
+
+Further source inspection showed that x265's explicit-level ABR path caps the average ABR target to the selected tier's MaxBR, but this alone does not enable VBV: x265 documents VBV as disabled by default, and `enforceLevel()` only reduces `vbvMaxBitrate` / `vbvBufferSize` when the caller supplied values. Therefore an explicit level plus ABR target cap still did not constrain local peak rate or CPB.
+
+### Limits adopted from x265's level table
+
+| HEVC level | Main MaxBR / MaxCPB | High MaxBR / MaxCPB |
+|---|---:|---:|
+| 3.0 | 6 / 6 Mb/s | unavailable |
+| 3.1 | 10 / 10 Mb/s | unavailable |
+| 4.0 | 12 / 12 Mb/s | 30 / 30 Mb/s |
+| 4.1 | 20 / 20 Mb/s | 50 / 50 Mb/s |
+| 5.0 | 25 / 25 Mb/s | 100 / 100 Mb/s |
+| 5.1 | 40 / 40 Mb/s | 160 / 160 Mb/s |
+| 5.2 | 60 / 60 Mb/s | 240 / 240 Mb/s |
+| 6.0 | 60 / 60 Mb/s | 240 / 240 Mb/s |
+| 6.1 | 120 / 120 Mb/s | 480 / 480 Mb/s |
+| 6.2 | 240 / 240 Mb/s | 800 / 800 Mb/s |
+
+Values mirror x265's `LevelSpec` table (MaxBR in kbit/s and MaxCPB in kbit). High tier is unavailable at levels 3.0 and 3.1.
+
+### Implemented HEVC VBV/HRD behavior
+
+- Added `hevc_vbv_limits(level, tier, bitrate_kbps)` using the x265 Main/High MaxBR and MaxCPB table.
+- For explicit-level ABR, Auto chooses Main when the requested average fits Main; otherwise it selects High if the level supports it and the target fits High. Main-only always uses Main limits. The selected tier is reflected in `high-tier=1|0`.
+- Explicit-level ABR now passes `vbv-maxrate`, `vbv-bufsize`, and `hrd=1` into x265. This constrains local peak rate/CPB and emits HRD timing information; the same parameter set is used in both passes.
+- Auto rejects an ABR target above the selected level's maximum available tier rather than silently accepting x265's target clamp. Main-only remains an intentional compatibility choice: x265 may clamp the average target to Main MaxBR, so the output can be smaller than a requested target-size budget. The GUI summary warns about this.
+- Explicit-level CRF (legacy/programmatic path) also receives `hrd=1`; x265's own level enforcement supplies its VBV maxrate and CPB limits. CQP remains rejected with explicit levels.
+
+### Controlled FFmpeg 7.1.5 checks
+
+- Level 5.0, ABR 47,800 kb/s, Main-only: x265 constrained the average target to Main-tier 25,000 kb/s, logged VBV/HRD 25,000 / 25,000, and the output signalled `general_tier_flag = 0`, `general_level_idc = 150`, `vui_hrd_parameters_present_flag = 1`, and `nal_hrd_parameters_present_flag = 1`.
+- Level 5.0, ABR 47,800 kb/s, Auto: x265 selected High tier, logged VBV/HRD 100,000 / 100,000, and the output signalled `general_tier_flag = 1`, Level 5.0, and both HRD flags.
+- A two-pass Level 5.0 High-tier encode completed both analysis and final passes with the same VBV/HRD limits; the resulting bitstream signalled High tier and HRD.
+- Legacy CRF at Level 4.1 with Main-only selected logged VBV/HRD 20,000 / 20,000 and signalled HRD.
+
+Automated regression coverage now checks tier/CPB selection, early rejection above the available High-tier maximum, command construction, both two-pass commands, CRF HRD setup, and real bitstream tier/HRD fields.
+
+### Remaining scope limits
+
+This closes the x265 ABR peak-rate/CPB setup gap for the explicit levels supported by the GUI. It is still not a complete HEVC conformance validator: DPB, compression ratio, profile-specific restrictions, timing details and every bitstream constraint are not exhaustively independently checked. x265 applies its own level adjustments (including reference-count and CTU constraints); the application's own level pre-check remains geometry/sample-rate validation.
+
+### References
+
+- x265 VBV options and defaults: https://x265.readthedocs.io/en/stable/cli.html
+- x265 HRD SEI option: https://x265.readthedocs.io/en/master/cli.html
+- x265 Main/High MaxBR/MaxCPB table and level enforcement: https://github.com/videolan/x265/blob/master/source/encoder/level.cpp
