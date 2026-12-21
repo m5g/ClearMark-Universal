@@ -57,20 +57,17 @@ class Processor:
     def frames(self) -> Iterator[np.ndarray]:
         """Every frame of the video, processed, in order."""
         cap = cv2.VideoCapture(self.info.path)
-        if not cap.isOpened():
-            cap.release()
-            raise RuntimeError(f"Could not open source video for export: {self.info.path}")
         smart = ahead = None
-        if self.smart:
-            smart = SmartRemover(self.regions, self.expand, self.info.width, self.info.height,
-                                 self.info.fps, self.inpainter)
-            ahead = cv2.VideoCapture(self.info.path)   # second reader running ahead for lookahead
-            if not ahead.isOpened():
-                cap.release()
-                ahead.release()
-                raise RuntimeError(f"Could not open lookahead reader for export: {self.info.path}")
         pushed, ahead_done, i = 0, False, 0
         try:
+            if not cap.isOpened():
+                raise RuntimeError(f"Could not open source video for export: {self.info.path}")
+            if self.smart:
+                smart = SmartRemover(self.regions, self.expand, self.info.width, self.info.height,
+                                     self.info.fps, self.inpainter)
+                ahead = cv2.VideoCapture(self.info.path)   # second reader running ahead for lookahead
+                if not ahead.isOpened():
+                    raise RuntimeError(f"Could not open lookahead reader for export: {self.info.path}")
             while True:
                 ok, frame = cap.read()
                 if not ok:
