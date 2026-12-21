@@ -473,6 +473,16 @@ def test_real_encoder_output_matches_selected_profile_and_pixel_format(
     assert inspected.returncode == 0, inspected.stderr
     assert f"Video: {'h264' if codec == 'x264' else 'hevc'} ({reported_profile})" in inspected.stderr
     assert pixel_format in inspected.stderr
+    if codec == "x264":
+        # Explicit H.264 levels must carry a VBV-constrained HRD envelope,
+        # not merely a level_idc label.
+        trace = subprocess.run(
+            [ffmpeg, "-hide_banner", "-loglevel", "info", "-i", output,
+             "-c:v", "copy", "-bsf:v", "trace_headers", "-f", "null", os.devnull],
+            capture_output=True, text=True, timeout=30)
+        assert trace.returncode == 0, trace.stderr
+        assert "nal_hrd_parameters_present_flag" in trace.stderr
+        assert "= 1" in trace.stderr.split("nal_hrd_parameters_present_flag")[-1][:80]
 
 
 def test_old_export_quality_setting_migrates_to_cqp(tmp_path):
