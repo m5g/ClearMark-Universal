@@ -1922,3 +1922,48 @@ def test_output_replace_failure_preserves_existing_destination_and_cleans_partia
 
     assert output.read_bytes() == b"previous output"
     assert not (tmp_path / "existing-replace.mp4.part.mp4").exists()
+
+
+def test_video_writer_closes_stderr_log_when_process_startup_fails(monkeypatch, tmp_path):
+    import vwstudio.media as media
+
+    info = VideoInfo("source.mp4", W, H, FPS, str(FPS), 1, 1 / FPS, None)
+
+    class FakeLog:
+        closed = False
+        def close(self):
+            self.closed = True
+
+    log = FakeLog()
+    monkeypatch.setattr(media, "find_ffmpeg", lambda: "ffmpeg")
+    monkeypatch.setattr(media.tempfile, "TemporaryFile", lambda: log)
+
+    def fail_popen(*args, **kwargs):
+        raise OSError("synthetic process creation failure")
+
+    monkeypatch.setattr(media.subprocess, "Popen", fail_popen)
+    with pytest.raises(OSError, match="process creation failure"):
+        media.VideoWriter(str(tmp_path / "out.mp4"), info)
+
+    assert log.closed
+
+
+def test_video_writer_closes_stderr_log_when_wait_fails():
+    import io
+    from vwstudio.media import VideoWriter
+
+    class FailedWaitProcess:
+        def __init__(self):
+            self.stdin = io.BytesIO()
+        def wait(self):
+            raise OSError("synthetic wait failure")
+
+    writer = VideoWriter.__new__(VideoWriter)
+    writer.proc = FailedWaitProcess()
+    writer._log = io.BytesIO()
+    log = writer._log
+
+    with pytest.raises(OSError, match="wait failure"):
+        writer.close()
+
+    assert log.closed
