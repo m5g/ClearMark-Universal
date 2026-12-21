@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, feature/mask-preview-multimask]
   pull_request:
 
 permissions:
