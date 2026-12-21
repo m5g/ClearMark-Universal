@@ -359,7 +359,9 @@ At the time of this note, the unit/command tests and optional real FFmpeg smoke 
 - The later Windows-only run for commit 38ee57d failed: 55 passed, 1 skipped, 1 failed. The only failure was the real libx265 two-pass smoke test; libx264 and the target-size/audio tests passed.
 - The failing Windows log showed x265 rejecting an absolute stats path such as C:\\Users\\... because the colon in the drive prefix was parsed as an x265 parameter separator. This is a Windows-specific path-encoding issue, not an encoder-quality or target-size failure.
 - The subsequent fix passes only the stats basename in x265's native parameter string and sets the FFmpeg process working directory to the stats directory. Input media, cover image, and final output paths are kept absolute when that working directory is used.
-- A regression test now checks the relative stats basename and working directory. A fresh Windows-only CI run is required to validate the fix.
+- Windows-only Run 39 for commit `81f479ccf249382af7ab5debd26aad290d9c4d37` passed on Windows x64 / Python 3.12: **56 passed, 1 skipped**. This includes the real libx265 two-pass FFmpeg smoke test and the x265 stats-directory regression.
+- Run 40 for commit `4096a5a071d5270bda566626c99b6e1e46e3f25a` passed at the workflow level, but reported **56 passed, 9 skipped**. The eight new target-size matrix cases were skipped because the test unnecessarily required ffprobe, which is not present in the Windows runner's FFmpeg bundle.
+- The matrix test was revised to construct known synthetic VideoInfo directly and use FFmpeg itself to decode/inspect the output audio stream. This removes the ffprobe dependency while still checking that the resulting audio is AAC. Windows Run 41 is pending for that revision.
 - These results validate short synthetic exports and command/pipeline behavior; they do not replace a long real-world video test or guarantee byte-exact target sizes.
 
 ## 15. Output-container-aware audio budgeting (2026-12-21)
@@ -412,3 +414,36 @@ Commits:
 The regression test and source changes are committed, but the corrected Windows run has not yet been confirmed. Do not mark the Windows gate green until the new run completes. Next, inspect the new CI result and, if it passes, continue with export target-size deviation tests over multiple durations, codecs, and audio/container combinations. Keep GUI testing and long-form broadcast-footage validation as separate outstanding gates.
 
 This investigation is consistent with the project rules: it is a focused export reliability fix, not a scope expansion. It does not change SmartRemover, mask semantics, or the user's source video.
+
+
+## 17. Target-size deviation matrix (2026-12-21)
+
+A focused FFmpeg 7.1.5 command-line matrix was run in the assistant Linux environment. It exercised the same target-budget arithmetic and two-pass FFmpeg command shape across:
+
+- x264 and x265;
+- 6-second and 12-second clips;
+- AAC audio copied into MP4;
+- PCM s16le audio from MOV transcoded to AAC in MP4.
+
+All **8 scenarios passed** the file-size ceiling check (no output exceeded 103% of the requested target) and output audio was AAC. Observed file sizes:
+
+| Codec | Duration | Audio path | Target | Actual | Target used |
+|---|---:|---|---:|---:|---:|
+| x264 | 6 s | AAC copy | 8 MB | 6.07 MB | 75.8% |
+| x264 | 6 s | PCM → AAC | 8 MB | 6.04 MB | 75.5% |
+| x264 | 12 s | AAC copy | 12 MB | 9.31 MB | 77.6% |
+| x264 | 12 s | PCM → AAC | 12 MB | 9.20 MB | 76.7% |
+| x265 | 6 s | AAC copy | 8 MB | 6.58 MB | 82.2% |
+| x265 | 6 s | PCM → AAC | 8 MB | 6.51 MB | 81.4% |
+| x265 | 12 s | AAC copy | 12 MB | 10.38 MB | 86.5% |
+| x265 | 12 s | PCM → AAC | 12 MB | 10.18 MB | 84.9% |
+
+The output remains below the target, with a notable safety margin. For these deliberately small synthetic targets, the fixed 1 MB reserve is a meaningful part of the budget; this is not representative of DVD5/DVD9/BDR25 where that fixed reserve is proportionally negligible. The test establishes safe budget behavior, not byte-exact filling.
+
+A matching eight-case pytest integration matrix was added to the repository. Its first Windows run skipped all eight cases because it required ffprobe. The test now uses the known synthetic source metadata and FFmpeg's own audio decode/stream report, so the Windows runner only needs FFmpeg. Run 41 is pending.
+
+Commits:
+- `4096a5a071d5270bda566626c99b6e1e46e3f25a` — initial duration/codec/audio target-size matrix.
+- `69e9fcc554749b930c07e252e6333c0e4eca7956` — remove the matrix's ffprobe dependency.
+
+Next: confirm Run 41 executes all eight cases; then extend the matrix to a longer duration and larger target representative of disc presets. Real broadcast footage and full-length exports remain separate validation gates.
