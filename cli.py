@@ -99,6 +99,8 @@ def build_parser(settings) -> argparse.ArgumentParser:
     e.add_argument("--profile", choices=["auto", "baseline", "main", "high", "main10"], default=ex.profile)
     e.add_argument("--level", choices=["auto", "3.0", "3.1", "4.0", "4.1", "5.0", "5.1", "5.2", "6.0", "6.1", "6.2"],
                    default=ex.level)
+    e.add_argument("--hevc-tier", choices=["auto", "main"], default=ex.hevc_tier,
+                   help="HEVC tier: auto prefers Main and permits High when required; main disables High tier")
     e.add_argument("--preset", default=ex.preset, choices=["ultrafast", "veryfast", "fast", "medium", "slow"])
     e.add_argument("--no-audio", action="store_true")
     e.add_argument("--crf", type=int, default=None, help=argparse.SUPPRESS)  # legacy compatibility
@@ -140,6 +142,8 @@ def main(argv=None) -> int:
         parser.error("x264 does not support the main10 profile in this export path")
     if args.codec == "x265" and args.profile in ("baseline", "high"):
         parser.error("x265 supports main or main10 profiles here")
+    if args.codec == "x264" and args.hevc_tier != "auto":
+        parser.error("--hevc-tier applies only to x265")
     if (args.target_size == "off" and args.crf is None
             and args.level != "auto" and args.rate_control == "CQP"):
         parser.error("An explicit level requires ABR; CQP has no peak-bitrate/CPB guarantee. "
@@ -219,7 +223,7 @@ def main(argv=None) -> int:
                          cover=cover if args.cover else None, progress=progress,
                          codec=args.codec, rate_control=export_rate_control,
                          qp=args.qp, bitrate_kbps=export_bitrate, profile=args.profile, level=args.level,
-                         two_pass=two_pass)
+                         hevc_tier=args.hevc_tier, two_pass=two_pass)
             print(f"\r  saved -> {out}            ")
         except Exception as e:
             failures += 1
