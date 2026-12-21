@@ -40,7 +40,7 @@ class AppSettings:
     removal_expand: int = 3
     auto_shape: bool = True
     saved_regions: dict = field(default_factory=dict)   # "WxH" -> [LogoRegion.to_dict()]
-    version: int = 3
+    version: int = 4
 
 
 def _merge(cls, data: dict):
