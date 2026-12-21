@@ -1146,7 +1146,8 @@ def test_two_pass_export_reprocesses_frames_and_replaces_output(monkeypatch, tmp
             self.proc = FakeProc()
             self.written = 0
             self.pass_number = kwargs.get("pass_number")
-            calls.append(("writer", self.pass_number))
+            self.hevc_tier = kwargs.get("hevc_tier", "auto")
+            calls.append(("writer", self.pass_number, self.hevc_tier))
         def write(self, frame):
             self.written += 1
         def close(self):
@@ -1158,12 +1159,12 @@ def test_two_pass_export_reprocesses_frames_and_replaces_output(monkeypatch, tmp
 
     monkeypatch.setattr(pipeline, "VideoWriter", FakeWriter)
     result = export_video(info, output, FakeProcessor(), rate_control="ABR",
-                          bitrate_kbps=900, two_pass=True)
+                          bitrate_kbps=900, hevc_tier="main", two_pass=True)
 
     assert result == output
     assert calls.count("frames") == 2
-    assert calls.count(("writer", 1)) == 1
-    assert calls.count(("writer", 2)) == 1
+    assert calls.count(("writer", 1, "main")) == 1
+    assert calls.count(("writer", 2, "main")) == 1
     assert open(output, "rb").read() == b"encoded"
 
 
@@ -1182,10 +1183,13 @@ def test_cli_parses_target_size_presets_and_custom_size():
     dvd = parser.parse_args(["clip.mp4", "--target-size", "DVD9"])
     custom = parser.parse_args([
         "clip.mp4", "--target-size", "custom", "--target-size-mb", "1234.5"])
+    main_tier = parser.parse_args([
+        "clip.mp4", "--codec", "x265", "--level", "5.0", "--hevc-tier", "main"])
 
     assert dvd.target_size == "DVD9"
     assert custom.target_size == "custom"
     assert custom.target_size_mb == 1234.5
+    assert main_tier.hevc_tier == "main"
 
 
 
