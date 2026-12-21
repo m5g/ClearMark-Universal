@@ -246,6 +246,11 @@ class VideoWriter:
         rate_control = str(rate_control).upper()
         if codec not in ("x264", "x265"):
             raise ValueError(f"Unsupported video codec: {codec}")
+        allowed_profiles = {"auto", "baseline", "main", "high"} if codec == "x264" else {"auto", "main", "main10"}
+        profile = str(profile).lower()
+        if profile not in allowed_profiles:
+            choices = ", ".join(sorted(allowed_profiles))
+            raise ValueError(f"Profile '{profile}' is not supported by {codec}; choose one of: {choices}")
         if rate_control not in ("CRF", "CQP", "ABR"):
             raise ValueError(f"Unsupported rate-control mode: {rate_control}")
         if not 0 <= int(qp) <= 51:
