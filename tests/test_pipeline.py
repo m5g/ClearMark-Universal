@@ -432,14 +432,14 @@ def test_real_x265_output_signals_selected_tier_and_level(tmp_path, tier, expect
          "-c:v", "copy", "-bsf:v", "trace_headers", "-f", "null", os.devnull],
         capture_output=True, text=True, timeout=45)
     assert trace.returncode == 0, trace.stderr
-    tier_flags = re.findall(r"general_tier_flag\s+1 = ([01])", trace.stderr)
+    tier_flags = re.findall(r"general_tier_flag\s+\d+ = ([01])", trace.stderr)
     level_ids = re.findall(r"general_level_idc\s+[01]{8} = (\d+)", trace.stderr)
     assert tier_flags and all(flag == expected_flag for flag in tier_flags[:2]), trace.stderr
     assert level_ids and all(value == "150" for value in level_ids[:2]), trace.stderr
 
 
 @pytest.mark.parametrize(("codec", "level", "tier", "message"), [
-    ("x265", "auto", "main", "requires an explicit HEVC level"),
+    ("x265", "auto", "main", "Select an explicit HEVC level"),
     ("x264", "5.0", "main", "only available with x265"),
 ])
 def test_invalid_hevc_tier_combinations_rejected_before_ffmpeg(
@@ -1030,7 +1030,8 @@ def test_target_size_settings_round_trip_and_legacy_defaults(tmp_path):
     loaded = load_settings(str(path))
     assert loaded.export.target_size_mode == "DVD9"
     assert loaded.export.target_size_mb == 8150.0
-    assert loaded.version == 4
+    assert loaded.version == 5
+    assert loaded.export.hevc_tier == "auto"
 
     legacy = tmp_path / "legacy.json"
     legacy.write_text(json.dumps({"version": 3, "export": {"codec": "x265"}}), encoding="utf-8")
@@ -1107,8 +1108,8 @@ def test_two_pass_writer_commands_separate_analysis_from_final_mux(
     else:
         analysis_params = analysis[analysis.index("-x265-params") + 1]
         final_params = final[final.index("-x265-params") + 1]
-        assert analysis_params == f"pass=1:stats=stats"
-        assert final_params == f"pass=2:stats=stats"
+        assert analysis_params == "pass=1:stats=stats:high-tier=1"
+        assert final_params == "pass=2:stats=stats:high-tier=1"
         assert process_kwargs[0]["cwd"] == str(tmp_path)
         assert process_kwargs[1]["cwd"] == str(tmp_path)
     assert "-an" in analysis
