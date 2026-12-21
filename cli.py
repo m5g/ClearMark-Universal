@@ -12,7 +12,7 @@ import sys
 
 from vwstudio.ai_fill import MODEL_SIZE, download_model, model_available
 from vwstudio.logo_removal import METHODS, LogoRegion, detect_logos, refine_region
-from vwstudio.media import probe, sample_frames
+from vwstudio.media import calculate_target_video_bitrate, probe, sample_frames
 from vwstudio.pipeline import Processor, export_video, render_thumbnail
 from vwstudio.settings import load_settings
 from vwstudio.thumbnail import best_frame_time
@@ -91,6 +91,11 @@ def build_parser(settings) -> argparse.ArgumentParser:
                    help="CQP = constant quantizer; ABR = average target bitrate")
     e.add_argument("--qp", type=int, default=ex.qp, help="CQP value (0-51; lower = higher quality)")
     e.add_argument("--bitrate-kbps", type=int, default=ex.bitrate_kbps, help="ABR target bitrate in kb/s")
+    e.add_argument("--target-size", choices=["off", "DVD5", "DVD9", "BDR25", "custom"],
+                   default=ex.target_size_mode,
+                   help="target total output size; enables two-pass ABR (DVD5=4480, DVD9=8150, BDR25=23800 MB)")
+    e.add_argument("--target-size-mb", type=float, default=ex.target_size_mb,
+                   help="custom target output size in decimal MB (used with --target-size custom)")
     e.add_argument("--profile", choices=["auto", "baseline", "main", "high", "main10"], default=ex.profile)
     e.add_argument("--level", choices=["auto", "3.0", "3.1", "4.0", "4.1", "5.0", "5.1", "5.2", "6.0", "6.1", "6.2"],
                    default=ex.level)
@@ -179,6 +184,18 @@ def main(argv=None) -> int:
 
             processor = Processor(info, regions, args.method, args.grow, None if args.no_watermark else wm)
             out = output_path(src, args.output, len(files) > 1)
+            export_rate_control = "CRF" if args.crf is not None else args.rate_control
+            export_bitrate = args.bitrate_kbps
+            two_pass = args.target_size != "off"
+            if two_pass:
+                target_presets = {"DVD5": 4480.0, "DVD9": 8150.0, "BDR25": 23800.0}
+                target_mb = (target_presets[args.target_size] if args.target_size in target_presets
+                             else args.target_size_mb)
+                budget = calculate_target_video_bitrate(info, target_mb, not args.no_audio)
+                export_rate_control = "ABR"
+                export_bitrate = budget.video_bitrate_kbps
+                print(f"  target size {target_mb:g} MB -> video {export_bitrate} kb/s"
+                      + (" (audio bitrate estimated)" if budget.audio_bitrate_estimated else ""))
 
             cover = None
             if args.thumbnail or args.cover or args.thumbnail_only:
@@ -195,8 +212,9 @@ def main(argv=None) -> int:
             export_video(info, out, processor, crf=args.crf if args.crf is not None else 20,
                          preset=args.preset, keep_audio=not args.no_audio,
                          cover=cover if args.cover else None, progress=progress,
-                         codec=args.codec, rate_control="CRF" if args.crf is not None else args.rate_control,
-                         qp=args.qp, bitrate_kbps=args.bitrate_kbps, profile=args.profile, level=args.level)
+                         codec=args.codec, rate_control=export_rate_control,
+                         qp=args.qp, bitrate_kbps=export_bitrate, profile=args.profile, level=args.level,
+                         two_pass=two_pass)
             print(f"\r  saved -> {out}            ")
         except Exception as e:
             failures += 1
