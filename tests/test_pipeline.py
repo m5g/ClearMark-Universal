@@ -228,10 +228,12 @@ def test_x264_cqp_export_command_includes_profile_and_level(monkeypatch, tmp_pat
     import vwstudio.media as media
 
     commands = []
+    process_kwargs = []
 
     class FakeProcess:
         def __init__(self, cmd, **kwargs):
             commands.append(cmd)
+            process_kwargs.append(kwargs)
             self.stdin = io.BytesIO()
 
     monkeypatch.setattr(media, "find_ffmpeg", lambda: "ffmpeg")
@@ -771,8 +773,10 @@ def test_two_pass_writer_commands_separate_analysis_from_final_mux(
     else:
         analysis_params = analysis[analysis.index("-x265-params") + 1]
         final_params = final[final.index("-x265-params") + 1]
-        assert analysis_params == f"pass=1:stats={stats}"
-        assert final_params == f"pass=2:stats={stats}"
+        assert analysis_params == f"pass=1:stats=stats"
+        assert final_params == f"pass=2:stats=stats"
+        assert process_kwargs[0]["cwd"] == str(tmp_path)
+        assert process_kwargs[1]["cwd"] == str(tmp_path)
     assert "-an" in analysis
     assert analysis[-3:-1] == ["-f", "null"]
     assert analysis[-1] == os.devnull
