@@ -241,6 +241,7 @@ def test_video_writer_rejects_profile_incompatible_with_codec(monkeypatch, tmp_p
 @pytest.mark.parametrize(("codec", "level", "width", "height", "fps"), [
     ("x264", "4.1", 1920, 1456, 25.0),  # 10,920 macroblocks exceeds MaxFS 8,192
     ("x264", "3.1", 1280, 720, 60.0),   # 216,000 MB/s exceeds MaxMBPS 108,000
+    ("x264", "3.0", 4096, 16, 1.0),      # violates H.264 max dimension constraint
     ("x265", "4.1", 1920, 1456, 25.0),  # 2.80 Mpix exceeds MaxLumaPS 2.23 Mpix
     ("x265", "4.0", 1920, 1080, 60.0), # 124.4 Mpix/s exceeds MaxLumaSr 66.8 Mpix/s
 ])
