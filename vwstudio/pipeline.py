@@ -102,7 +102,7 @@ def export_video(info: VideoInfo, out_path: str, processor: Processor, crf: int 
                  progress: Callable[[int, int], None] | None = None,
                  cancel: threading.Event | None = None, codec: str = "x264",
                  rate_control: str | None = None, qp: int = 19, bitrate_kbps: int = 8000,
-                 profile: str = "auto", level: str = "auto",
+                 profile: str = "auto", level: str = "auto", hevc_tier: str = "auto",
                  two_pass: bool = False) -> str:
     """Export processed frames; ABR can optionally use a genuine two-pass encode."""
     validate_output_container(out_path)
@@ -129,7 +129,8 @@ def export_video(info: VideoInfo, out_path: str, processor: Processor, crf: int 
             writer = VideoWriter(
                 os.devnull, info, crf=crf, preset=preset, keep_audio=False,
                 codec=codec, rate_control="ABR", qp=qp, bitrate_kbps=bitrate_kbps,
-                profile=profile, level=level, pass_number=1, passlogfile=passlog_prefix)
+                profile=profile, level=level, hevc_tier=hevc_tier,
+                pass_number=1, passlogfile=passlog_prefix)
             writers.append(writer)
             first_count = 0
             try:
@@ -154,7 +155,7 @@ def export_video(info: VideoInfo, out_path: str, processor: Processor, crf: int 
             writer = VideoWriter(
                 tmp_out, info, crf=crf, preset=preset, keep_audio=keep_audio,
                 cover_image=cover_path, codec=codec, rate_control="ABR",
-                qp=qp, bitrate_kbps=bitrate_kbps, profile=profile, level=level,
+                qp=qp, bitrate_kbps=bitrate_kbps, profile=profile, level=level, hevc_tier=hevc_tier,
                 pass_number=2, passlogfile=passlog_prefix)
             writers.append(writer)
             second_count = 0
@@ -178,7 +179,8 @@ def export_video(info: VideoInfo, out_path: str, processor: Processor, crf: int 
             writer = VideoWriter(
                 tmp_out, info, crf=crf, preset=preset, keep_audio=keep_audio,
                 cover_image=cover_path, codec=codec, rate_control=rate_control or "CRF",
-                qp=qp, bitrate_kbps=bitrate_kbps, profile=profile, level=level)
+                qp=qp, bitrate_kbps=bitrate_kbps, profile=profile, level=level,
+                hevc_tier=hevc_tier)
             writers.append(writer)
             count = 0
             try:
