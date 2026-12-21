@@ -620,7 +620,7 @@ class App(tk.Tk):
         path = filedialog.asksaveasfilename(
             parent=self, title="Save edited video as", defaultextension=".mp4",
             initialdir=os.path.dirname(cur) or None, initialfile=os.path.basename(cur),
-            filetypes=[("MP4 video", "*.mp4"), ("QuickTime", "*.mov"), ("Matroska", "*.mkv")])
+            filetypes=[("MP4 video", "*.mp4"), ("M4V video", "*.m4v"), ("QuickTime", "*.mov"), ("Matroska", "*.mkv")])
         if path:
             self.out_var.set(path)
 
