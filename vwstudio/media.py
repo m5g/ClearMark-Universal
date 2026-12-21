@@ -563,8 +563,14 @@ class VideoWriter:
             if pass_number != 1 and out_path != os.devnull:
                 cmd[-1] = os.path.abspath(cmd[-1])
             popen_kwargs["cwd"] = self._cwd
-        self.proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
-                                     stderr=self._log, creationflags=_NO_WINDOW, **popen_kwargs)
+        try:
+            self.proc = subprocess.Popen(
+                cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+                stderr=self._log, creationflags=_NO_WINDOW, **popen_kwargs)
+        except Exception:
+            # Do not leak the temporary stderr log if process creation fails.
+            self._log.close()
+            raise
 
     def write(self, frame: np.ndarray):
         if frame.shape[1] != self.w or frame.shape[0] != self.h:
@@ -580,10 +586,13 @@ class VideoWriter:
                 self.proc.stdin.close()
             except OSError:
                 pass
-        code = self.proc.wait()
-        self._log.seek(0)
-        err = self._log.read().decode("utf-8", "replace").strip()
-        self._log.close()
+        try:
+            code = self.proc.wait()
+            self._log.seek(0)
+            err = self._log.read().decode("utf-8", "replace").strip()
+        finally:
+            # wait()/log-read errors must not leak the temporary stderr file.
+            self._log.close()
         if code != 0:
             raise RuntimeError(f"ffmpeg failed (exit {code}):\n{err[-1500:]}")
 
