@@ -418,7 +418,9 @@ class App(tk.Tk):
         ttk.Label(f, text="Profile and Level are passed to FFmpeg. Main10 uses a 10-bit output pixel format.",
                   style="Hint.TLabel", wraplength=self.px(390)).pack(anchor="w", pady=(2, 0))
 
-        ttk.Checkbutton(f, text="Keep the original audio", variable=v["keep_audio"]).pack(anchor="w", pady=(8, 0))
+        ttk.Checkbutton(f, text="Keep the original audio", variable=v["keep_audio"],
+                        command=self._update_summary).pack(anchor="w", pady=(8, 0))
+        self.target_size_spin.bind("<KeyRelease>", lambda _e: self._update_summary())
         ttk.Checkbutton(f, text="Embed thumbnail as the video's cover picture",
                         variable=v["embed_cover"]).pack(anchor="w")
         ttk.Checkbutton(f, text="Also save the thumbnail as a .jpg next to the video",
@@ -1165,7 +1167,8 @@ class App(tk.Tk):
                         target = f"{size_mb:g} MB · open a video for bitrate estimate"
                 except (TypeError, ValueError, tk.TclError) as e:
                     target = f"invalid target size: {e}"
-                lines.append(f"- Target-size export: {target} · two-pass ABR")
+                lines.append(f"- {codec} · target-size export: {target} · two-pass ABR · "
+                             f"{self.ex_vars['preset'].get()} preset")
             else:
                 lines.append(f"- Encode with {codec} · {mode} ({target}) · "
                              f"{self.ex_vars['profile'].get()} profile / {self.ex_vars['level'].get()} level · "
