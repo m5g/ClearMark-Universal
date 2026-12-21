@@ -202,3 +202,7 @@ Commits:
 - `046d7c039650f8862af80ae0ccb6e5d9162e473e` — add real-output profile/pixel-format integration coverage.
 - `30c7f2bc9922779e0d7d5ece5ebb63f1716644237` — preserve explicit H.264 profiles across fast presets.
 - `a408454ddf0fd12e852e602746882c4ee0c3403b` — assert the fast-preset profile behaviour in tests.
+
+
+
+CI status correction: the Windows run started for the profile/pixel-format test commit was cancelled during runner setup when subsequent branch updates arrived; the test step never ran. A fresh run is not currently visible for the latest test commit. Therefore the new integration tests and profile-preservation fix are **not yet CI-verified**. The independent Linux FFmpeg command checks above passed, but they are not a substitute for the Windows x64 gate.
