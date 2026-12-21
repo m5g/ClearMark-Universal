@@ -340,5 +340,9 @@ Commits:
 - f4e7be117d9afca72ea710c077acb40acc700c3a — target-size controls and bitrate estimate in GUI.
 - af61180879244742680bd52d6526d2903bc135c4 — target-size CLI options.
 - 46f6f5d74d7b7027fe68a32e5f3fd2ff76085c09 — README documentation.
+- f5a9e4576427f089dd59eaed95d73872bd9cfe6b — refresh the target-size estimate when audio/custom-size options change.
+- 29e9209e7ebe362000c11faae709c3a606525b4e — target-size CLI argument tests.
+- b4a20a22ca6031cdbcce4e7d291948f1bf40f6a4 — verify destination preservation when two-pass frame counts differ.
+- f8f362a04e8e055aad1f8529ce07f25848216fe8 — record the lifecycle regression test in this roadmap.
 
 Validation status: tests have been added but have not been executed. No real FFmpeg two-pass smoke export has been run yet. In particular, x264 and x265 pass-log compatibility must be confirmed against the FFmpeg builds used on Windows, macOS and Linux before treating this feature as production-validated. The bitrate calculator is an estimate: copied audio bitrate and mux/container overhead can vary, so target-size mode aims at the requested size but cannot promise byte-exact output.
