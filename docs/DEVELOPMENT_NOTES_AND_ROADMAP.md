@@ -709,3 +709,16 @@ This materially improves H.264 level handling, but it is not a blanket claim of 
 - ITU-T H.264 Annex A, Tables A-1/A-2: https://www.itu.int/rec/T-REC-H.264 and https://hlevkin.com/hlevkin/Standards/H.264-201602-LatestStandards.pdf
 - FFmpeg/libx264 parameter example for VBV and HRD: https://ffmpeg.org/pipermail/ffmpeg-devel/2023-August/313542.html
 - x265 level/tier/rate-control behavior: https://github.com/videolan/x265/blob/master/source/encoder/level.cpp and https://x265.readthedocs.io/en/latest/cli.html
+
+### Windows x64 CI result — H.264 VBV / HRD milestone
+
+Windows x64 / Python 3.12 workflow run **50852934915** completed successfully on implementation commit `2f9b6dce08f14375773572282138bc6d460220a3`.
+
+- Byte-compilation passed.
+- CLI smoke test passed.
+- Pytest: **102 passed, 1 skipped in 53.87 seconds**.
+- New unit coverage passed for profile-specific H.264 VBV arithmetic, CQP rejection for x264/x265 with explicit levels, x264 ABR overflow rejection, and generated x264 VBV/HRD command parameters.
+- Real FFmpeg integration coverage passed for x264/x265 profiles and pixel formats, two-pass encoding, target-size/audio matrix, and H.264 HRD signaling parsed from actual output with `trace_headers`.
+- The one skip is the pre-existing PCM audio integration test that requires ffprobe, which is not present in the Windows runner's bundled FFmpeg distribution. The target-size matrix independently covers PCM-to-AAC behavior.
+
+The current implementation milestone is green on the requested Windows-only gate. GUI was not launched; GUI behavior is covered by source-level changes and existing unit/CLI tests, not an interactive GUI test. The next task is the HEVC tier audit and an output-level test of actual signalled tier/level under explicit level and ABR, followed by deciding how the GUI should expose or report tier selection.
