@@ -278,7 +278,7 @@ For export:
 
 A source audit of the current working branch confirmed:
 
-- `ExportSettings` currently stores codec, CQP/ABR, QP, bitrate, profile, level, preset, audio and cover options. It has no target-size fields yet.
+- At the time of this audit, `ExportSettings` stored codec, CQP/ABR, QP, bitrate, profile, level, preset, audio and cover options. Target-size fields were added in the first implementation slice below.
 - `VideoWriter` currently builds a single FFmpeg invocation. ABR sets `-b:v`; there is no `-pass`, `-passlogfile`, or two-pass lifecycle.
 - `export_video()` currently iterates `processor.frames()` once and writes one output pass.
 - `Processor.frames()` creates fresh readers and a fresh `SmartRemover` for each iteration. This means a deterministic two-pass export can in principle process the video twice with fresh temporal state, but it must be verified that the two passes produce identical frame counts and that cancellation/errors clean up pass logs and temporary files.
@@ -297,3 +297,26 @@ A source audit of the current working branch confirmed:
 6. Add command-construction and pipeline lifecycle tests, then run project tests and real short FFmpeg smoke exports before declaring it complete.
 
 No code changes to the encoder were made as part of this audit. Two-pass and target-size remain unimplemented until the above work is completed and validated.
+
+
+## 12. Target-size budgeting implementation (2026-12-21)
+
+The first code slice for target-size export is now committed:
+
+- `VideoInfo` has a backward-compatible optional `audio_bitrate_kbps` field. Existing positional construction remains valid because the new field is appended with a default.
+- FFprobe parsing now reads the first audio stream's `bit_rate` when available and stores it in kb/s. Missing or invalid stream bitrate remains `None`.
+- Added the pure `calculate_target_video_bitrate()` helper and immutable `TargetSizeBudget` result.
+- The calculator uses decimal MB (1 MB = 1,000,000 bytes), reserves 3% of the target plus a fixed 1,000,000-byte container/metadata allowance, subtracts the audio budget, and returns a positive video bitrate in kb/s.
+- When audio is retained but its bitrate is unavailable, the current conservative fallback is 256 kb/s. When audio is disabled or absent, no audio budget is subtracted.
+- Impossible budgets and invalid target sizes/durations are rejected rather than silently dropping audio or assigning a zero bitrate.
+- `ExportSettings` now persists `target_size_mode` (default `off`) and `target_size_mb` (default 4480.0); settings schema version is 4.
+- Tests were added for bitrate arithmetic, unknown-audio fallback, disabled audio, invalid/impossible budgets, settings round-trip/migration, and FFprobe audio bitrate parsing.
+
+Commits:
+- `7e60dacf1c727ad1e4e7a09fe2d37a10a9cf6e44` — audio bitrate metadata and target-size calculator.
+- `970abf3427c33768dfd6f6ff06d53697f0633919` — persisted target-size settings.
+- `0f27c3fbc947030cd9c75507bb65c4ac2c4146b5` — initial calculator tests.
+- `7e4f986d64055b3ef132b8ca57270f5b77aa8892` — settings schema version 4.
+- `688db370286fb26ce44524a4860cfd1f67f62a18` — settings and FFprobe tests.
+
+These tests have been written but have not been executed. GUI/CLI controls and two-pass encoding are still pending. The 256 kb/s fallback is an estimate; copied audio's actual size can differ, so the reserved overhead remains important and exact final size is not guaranteed by budgeting alone.
