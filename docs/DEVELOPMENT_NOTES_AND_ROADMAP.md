@@ -902,3 +902,14 @@ Neither encoder nor this application independently verifies every normative leve
 - x264 level validator: https://github.com/mstorsjo/x264/blob/master/encoder/set.c
 - x264 level descriptor and profile factors: https://www.ffmpeg.org/doxygen/trunk/h264__levels_8c.html
 - x265 level enforcement: https://github.com/videolan/x265/blob/master/source/encoder/level.cpp
+
+### Windows x64 CI result — final DPB verification
+
+Windows x64 / Python 3.12 workflow run **50863567255** completed successfully.
+
+- Byte-compilation passed; CLI smoke test passed.
+- Pytest: **116 passed, 1 skipped in 33.80 seconds**.
+- The new real H.264 Level 4.1 / 1080p30 test passed. The encoded SPS signalled Level 4.1, HRD, and a four-frame `max_dec_frame_buffering`, within the level's DPB limit.
+- Existing x265 real-bitstream tier/HRD tests and all VBV/CPB, two-pass, target-size/audio, profile/pixel-format and level-geometry tests remained green.
+- The single skip remains the ffprobe-dependent PCM integration test.
+
