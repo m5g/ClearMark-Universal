@@ -1169,3 +1169,29 @@ def test_target_size_audio_budget_uses_output_not_source_extension(tmp_path):
     assert mp4.audio_bitrate_kbps == 192
     assert mkv.audio_bitrate_kbps == 1536
     assert mp4.video_bitrate_kbps > mkv.video_bitrate_kbps
+
+
+@pytest.mark.parametrize("extension", [".mp4", ".m4v", ".mov", ".mkv"])
+def test_output_container_validation_accepts_supported_extensions(tmp_path, extension):
+    from vwstudio.media import validate_output_container
+
+    assert validate_output_container(str(tmp_path / ("result" + extension))) == extension
+
+
+@pytest.mark.parametrize("filename", ["result.avi", "result.webm", "result.mpg", "result", "result.MP4.tmp"])
+def test_output_container_validation_rejects_unsupported_extensions(tmp_path, filename):
+    from vwstudio.media import validate_output_container
+
+    with pytest.raises(ValueError, match="Choose MP4, M4V, MOV or MKV"):
+        validate_output_container(str(tmp_path / filename))
+
+
+def test_export_video_rejects_unsupported_container_before_creating_output(tmp_path):
+    from vwstudio.pipeline import export_video
+
+    info = VideoInfo(str(tmp_path / "source.mp4"), W, H, FPS, str(FPS), N, N / FPS, None)
+    output = str(tmp_path / "result.avi")
+    with pytest.raises(ValueError, match="Unsupported output format"):
+        export_video(info, output, object())
+    assert not os.path.exists(output)
+    assert not os.path.exists(output + ".part.avi")
