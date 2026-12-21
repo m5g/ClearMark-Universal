@@ -57,11 +57,18 @@ class Processor:
     def frames(self) -> Iterator[np.ndarray]:
         """Every frame of the video, processed, in order."""
         cap = cv2.VideoCapture(self.info.path)
+        if not cap.isOpened():
+            cap.release()
+            raise RuntimeError(f"Could not open source video for export: {self.info.path}")
         smart = ahead = None
         if self.smart:
             smart = SmartRemover(self.regions, self.expand, self.info.width, self.info.height,
                                  self.info.fps, self.inpainter)
             ahead = cv2.VideoCapture(self.info.path)   # second reader running ahead for lookahead
+            if not ahead.isOpened():
+                cap.release()
+                ahead.release()
+                raise RuntimeError(f"Could not open lookahead reader for export: {self.info.path}")
         pushed, ahead_done, i = 0, False, 0
         try:
             while True:
@@ -110,15 +117,14 @@ def export_video(info: VideoInfo, out_path: str, processor: Processor, crf: int 
         raise ValueError("Two-pass encoding is available only with ABR")
 
     cover_path = None
-    if cover is not None:
-        fd, cover_path = tempfile.mkstemp(suffix=".jpg")
-        os.close(fd)
-        cover.convert("RGB").save(cover_path, quality=92)
-
     tmp_out = out_path + ".part" + os.path.splitext(out_path)[1]
     passlog_prefix = None
     writers = []
     try:
+        if cover is not None:
+            fd, cover_path = tempfile.mkstemp(suffix=".jpg")
+            os.close(fd)
+            cover.convert("RGB").save(cover_path, quality=92)
         if two_pass:
             fd, passlog_prefix = tempfile.mkstemp(prefix="clearmark-pass-", suffix="-stats")
             os.close(fd)
@@ -185,12 +191,14 @@ def export_video(info: VideoInfo, out_path: str, processor: Processor, crf: int 
             count = 0
             try:
                 for frame in processor.frames():
+                    if cancel is not None and cancel.is_set():
+                        raise Cancelled()
                     writer.write(frame)
                     count += 1
                     if progress and count % 4 == 0:
                         progress(count, info.frame_count)
-                    if cancel is not None and cancel.is_set():
-                        raise Cancelled()
+                if count <= 0:
+                    raise RuntimeError("Export produced no frames; check that the source video is readable")
                 writer.close()
             except Exception:
                 if writer.proc.poll() is None:
