@@ -223,6 +223,21 @@ def test_smart_remover_respects_independent_mask_time_ranges():
 
 
 
+@pytest.mark.parametrize(("codec", "profile"), [
+    ("x264", "main10"),
+    ("x264", "unknown"),
+    ("x265", "baseline"),
+    ("x265", "high"),
+])
+def test_video_writer_rejects_profile_incompatible_with_codec(monkeypatch, tmp_path, codec, profile):
+    import vwstudio.media as media
+
+    monkeypatch.setattr(media, "find_ffmpeg", lambda: "ffmpeg")
+    info = VideoInfo(str(tmp_path / "source.mp4"), W, H, FPS, str(FPS), N, N / FPS, None)
+    with pytest.raises(ValueError, match="not supported by"):
+        VideoWriter(str(tmp_path / "out.mp4"), info, codec=codec, profile=profile, keep_audio=False)
+
+
 def test_x264_cqp_export_command_includes_profile_and_level(monkeypatch, tmp_path):
     import io
     import vwstudio.media as media
