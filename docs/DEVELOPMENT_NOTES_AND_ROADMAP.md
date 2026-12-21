@@ -960,3 +960,20 @@ Added three regression tests on the working branch to make those guarantees expl
 These tests extend failure-path coverage; they do not claim a new production-code fix. The Windows CI run for the new tests is pending. The review and test rationale are archived in `docs/archive/2026-12-22-EXPORT-FAILURE-CANCELLATION-AUDIT.md`.
 
 Interactive GUI testing and representative long-form broadcast-footage validation remain outstanding.
+
+
+## FFmpeg writer shutdown lifecycle audit (2026-12-22)
+
+A follow-up review of `VideoWriter.abort()` found that a failure from `Popen.kill()` skipped the subsequent `wait()`, potentially leaving the child unreaped. The same writer could also be reached by nested export cleanup, while `close()` was not idempotent after its stderr log had been closed.
+
+Changes on `feature/mask-preview-multimask`:
+
+- `abort()` now records a kill error but still attempts `wait()`; a `ProcessLookupError` is treated as the normal race where the child exited just before the kill request.
+- The stderr log and partial output cleanup run regardless of kill/wait outcome. The first process-control error is re-raised after cleanup so the export layer can preserve its original cancellation or encoding exception.
+- Repeated `abort()` calls are idempotent.
+- Repeated `close()` calls after a successful wait are idempotent.
+- Added regression coverage for kill failure followed by wait, already-exited child, abort wait failure, repeated abort, and repeated close.
+
+This is a lifecycle hardening change, not proof that an OS process can always be terminated after the operating system refuses the kill request. The abort path still makes the reap attempt and closes owned resources; a failed process-control operation is surfaced to the caller.
+
+Validation status: code and tests have been committed to the private working branch. A Windows x64 / Python 3.12 CI run is the next verification gate. The previous verified gate remains **126 passed, 1 skipped** (run 50891432987). GUI interaction and representative long-form footage validation remain outstanding.
