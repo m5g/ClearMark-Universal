@@ -418,3 +418,16 @@ The first Windows x64 / Python 3.12 run for this milestone (run **50861397117**)
 - The existing two-pass x265 test now expects the appended `high-tier=1` parameter, while separately checking that pass number and stats path remain intact.
 
 These are regression-test corrections only; the encoder policy is unchanged. The updated Windows gate is pending.
+
+### Windows x64 CI result — HEVC Main/High tier milestone
+
+Windows x64 / Python 3.12 workflow run **50861939645** completed successfully on the tier implementation branch head.
+
+- Byte-compilation passed.
+- CLI smoke test passed.
+- Pytest: **110 passed, 1 skipped in 42.75 seconds**.
+- Both real x265 output tests passed: Auto signalled `general_tier_flag = 1`, Main-only signalled `general_tier_flag = 0`; both signalled HEVC Level 5.0 (`general_level_idc = 150`).
+- Unit tests passed for explicit tier parameter construction, Main-only propagation through both two-pass commands, invalid combinations, settings migration, CLI parsing and export-pipeline propagation.
+- The one skip remains the pre-existing ffprobe-dependent PCM integration test; the PCM-to-AAC target-size matrix is independently covered.
+
+GUI was not launched interactively. The new selector, codec/level gating, persistence, and summary text have been checked at source level; the encoder and CLI paths have automated coverage.
