@@ -471,3 +471,20 @@ For the known 64-minute source duration, the current budget formula (3% overhead
 | BDR25 (23800 MB) | 47.90 Mb/s | 47.84 Mb/s |
 
 These are arithmetic projections only; no multi-gigabyte DVD/BDR export was generated. The next meaningful validation is a longer x265 test using a less expensive controlled fixture, followed by a real 64-minute export and file-size measurement.
+
+
+### Follow-up: controlled longer-duration x265 fixture (2026-12-21)
+
+A second Linux/FFmpeg 7.1.5 harness used a deterministic low-complexity `testsrc2` fixture to make the 30/60-second x265 two-pass checks cheaper. Three scenarios completed:
+
+| Duration | Audio path | Target | Actual | Target used |
+|---:|---|---:|---:|---:|
+| 30 s | AAC copy | 32 MB | 9.29 MB | 29.0% |
+| 30 s | PCM → AAC | 32 MB | 9.34 MB | 29.2% |
+| 60 s | AAC copy | 64 MB | 18.60 MB | 29.1% |
+
+All three completed both x265 passes, preserved the expected AAC output stream, and stayed below the target ceiling. The 60-second PCM → AAC case completed pass 1, but pass 2 did not finish within the overall five-minute execution window; it is **not** counted as passed. This was an execution-time limit, not a confirmed encoder error.
+
+The fixture is intentionally simple, so x265 used only about 29% of the requested budget. This demonstrates an important property of target-size mode: it is a maximum-size budget, not a promise to pad or force a low-complexity video to occupy the entire target. These numbers validate only the two-pass path and ceiling safety for the completed cases; they do not establish target utilization on real footage. A noisy/high-detail fixture and a real long-form source are still needed.
+
+The latest documentation-only Windows workflow Run 46 completed successfully on `ebe89eaea8cba3f861394c94e1cf27bc95f7840f`. The latest code-bearing Windows validation remains Run 41: 64 passed, 1 skipped.
