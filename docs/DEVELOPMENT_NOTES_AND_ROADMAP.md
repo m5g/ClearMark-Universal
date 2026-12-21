@@ -666,3 +666,15 @@ Also add integration checks that inspect the resulting stream's signalled level/
 - x265 CLI documentation for --high-tier: https://x265.readthedocs.io/en/stable/cli.html
 
 Audit status: research and source inspection complete; no code or GUI behavior changed. Next: controlled x264/x265 experiments for explicit-level ABR/CQP, then implement only after actual encoder behavior is verified.
+
+### Controlled encoder experiment (assistant Linux / FFmpeg 7.1.5)
+
+Follow-up command-line tests used the same level/profile/rate-control options as VideoWriter, including the application's explicit H.264 High-profile tool flags.
+
+- x264, High profile, Level 4.1, ABR target 80,000 kb/s, 1920×1080@25 with a high-detail/noise fixture: the output still signalled H.264 High / Level 4.1, but FFprobe measured about **133.35 Mb/s**. The FFmpeg log showed no VBV maxrate or buffer (`0/0/80000000`). This is direct evidence that setting the H.264 level alone does not constrain x264 peak/average output rate and can leave an over-limit stream falsely labelled at the selected level.
+- x264, High profile, Level 4.1, CQP 18 on a short low-resolution fixture: encoding succeeded and signalled High / Level 4.1; the log again showed no VBV envelope. This does not prove conformance; CQP has no guaranteed rate ceiling.
+- x265, Main profile, Level 4.1, ABR target 80,000 kb/s: x265 logged `lowering target bitrate to High tier limit of 50000Kbps` and `Level-4.1 (High tier)`. The resulting stream reported HEVC Level 4.1 (FFprobe level value 123). Its observed average rate on this low-resolution fixture was lower than the cap, so the important result is the explicit encoder-side clamp and High-tier selection, not a measured 50 Mb/s output.
+- x265, Main profile, Level 4.1, CQP 18: encoder initialization failed with `Constant QP is inconsistent with specifying a decoder level, no bitrate guarantee is possible.`
+
+These experiments confirm a codec asymmetry: x265 actively constrains ABR against the selected tier/level and rejects CQP with an explicit level; x264 accepts explicit level with ABR/CQP but does not automatically add VBV. For x264, the next implementation should derive profile-aware VBV maxrate and CPB buffer limits from the selected level and verify the resulting stream. For x265, preserve its own level/tier logic, but decide whether to expose tier selection or display the actual tier selected. Do not equate x265's ABR cap with complete CPB conformance when no VBV/HRD envelope is configured.
+
