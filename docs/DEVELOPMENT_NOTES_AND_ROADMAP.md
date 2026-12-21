@@ -359,3 +359,25 @@ At the time of this note, the unit/command tests and optional real FFmpeg smoke 
 - Each completed matrix job reports 48 passed tests. Both real FFmpeg two-pass smoke cases (libx264 and libx265) passed on Windows and Ubuntu.
 - A further integration test was added to generate a real AAC audio source, calculate a 12 MB target budget, export through two-pass x264 with audio retained, check the resulting file-size range, and decode the output audio. This newly added test is awaiting the next CI run.
 - These results validate short synthetic exports and command/pipeline behavior; they do not replace a long real-world video test or guarantee byte-exact target sizes.
+
+## 15. Output-container-aware audio budgeting (2026-12-21)
+
+A follow-up review found that the first target-size calculator subtracted the source audio bitrate even when VideoWriter would transcode that source stream. This could under-budget audio (for example, PCM at 768 kb/s becoming AAC at 192 kb/s was not represented consistently) or reserve too much when a high-bitrate source was transcoded down.
+
+- Added one shared `expected_output_audio_bitrate_kbps()` policy, based on the destination extension and the same `VideoWriter._COPYABLE_AUDIO` compatibility table used by the muxer.
+- Compatible copied streams reserve their probed bitrate, or the existing 256 kb/s estimate when unknown.
+- Incompatible streams reserve 192 kb/s, matching the AAC encoder setting in VideoWriter. Disabled or absent audio reserves zero.
+- The GUI estimate passes the selected output path; the CLI passes the actual output path. The calculator defaults to the source path for backward compatibility with existing callers.
+- Added regression coverage for AAC/PCM/FLAC across MP4 and MKV, unknown bitrates, and source/output extension differences. Added an FFmpeg integration test that creates a PCM MOV source, exports to MP4 with target-size two-pass ABR, and verifies AAC output and the size ceiling when ffprobe is available.
+- Ran direct FFmpeg 7.1.5 smoke checks in the assistant Linux environment: PCM s16le in MOV was transcoded to AAC in MP4 and the output stayed below the 4 MB target; compatible AAC in MP4 was copied through the two-pass export. These are focused command-line checks, not a full pytest run.
+- The Windows x64 CI workflow was triggered for the latest branch commit and is still pending; no passing result is claimed yet. The integration test skips its codec-inspection case if ffprobe is unavailable in the test environment.
+
+Commits:
+- `5d1eefa6dbbe6096a6cd393ce4a875c198c4e07c` — align audio budget with the output container.
+- `7a892128637d074c72a6591edfe98dc5cd68755d` — pass the selected output path from the GUI.
+- `bdfd71dda43f4bbd29e77401961c7f7295233204` — pass the actual output path from the CLI.
+- `e9da449b07c78d9319b354c601f777b76cce8b9a` — centralize the expected output audio policy.
+- `145fea1f927feb513e3a8c7fdcce693bf4911312` — add audio-budget regression tests.
+- `965b9516e528fa3e31bbd15640fad2815f3e9421` and `dd65a344c92d602e0cb8525c5fe5f9e0398a7db8` — add the PCM-to-AAC integration test and make ffprobe availability explicit.
+
+The output-size calculator remains an estimate, not a byte-exact guarantee: encoder rate control, copied audio packet rates, and container overhead vary by input and output.
