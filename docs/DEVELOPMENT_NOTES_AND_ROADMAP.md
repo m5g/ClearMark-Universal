@@ -62,7 +62,7 @@ Overlap rule:
 
 ### 3.2 Video Export — codec and rate control
 
-The working branch has an initial implementation of:
+The working branch implements:
 - x264 / H.264 and x265 / HEVC selection;
 - CQP and ABR rate-control modes;
 - QP and bitrate fields;
@@ -70,10 +70,11 @@ The working branch has an initial implementation of:
 - preservation/copying of compatible original audio, with AAC fallback where required;
 - CLI flags for codec and encoder parameters;
 - settings migration from older quality settings.
+- two-pass x265 uses the native `pass=N:stats=...` parameter string; the stats path is not passed as a standalone FFmpeg option.
 
-This implementation is **not yet fully validated**. Local GUI operation, actual FFmpeg encodes, profile/level compatibility across FFmpeg builds, audio/container combinations, and round-trip settings behaviour still require verification. Do not mark the feature fully tested until those checks have actually run.
+The automated suite has been executed in the assistant's Linux test environment: 49 tests passed, including real FFmpeg two-pass smoke tests for both libx264 and libx265. Windows x64 remains the compatibility gate. Full GUI interaction and testing against representative long-form broadcast footage remain outstanding.
 
-### 3.3 Video Export — target output file size (required; still to implement/verify)
+### 3.3 Video Export — target output file size (implemented; continue validation)
 
 The user explicitly requested a target final file size in addition to codec settings.
 
@@ -97,12 +98,13 @@ Implementation requirements:
 
 **Two-pass ABR** is the preferred mode when the user requests a target size, because it generally gives more predictable size allocation than single-pass ABR. Keep CQP available for quality-first export where exact size is not the goal. Define how target-size mode interacts with user-selected codec/profile/preset and audio preservation. Do not silently lower or discard audio to hit the target.
 
-Open design questions to resolve during implementation:
-- whether target-size mode automatically selects 2-pass ABR or asks the user;
-- whether the target applies to the complete output file (recommended) or video stream only (not recommended);
-- how to estimate/cap audio when the original audio is copied;
-- how to handle containers/codecs where stream copy or muxing overhead differs;
-- whether the UI should show both target size and estimated video bitrate before export.
+Implemented decisions:
+- Target-size mode automatically uses two-pass ABR; CQP remains available when target sizing is off.
+- The target applies to the complete output file, not just the video stream.
+- Audio bitrate is subtracted from the total budget; if unknown, a conservative 256 kb/s estimate is used and the UI can warn that the value is estimated.
+- The calculation reserves 3% plus 1,000,000 bytes for container/metadata overhead.
+- The UI displays the calculated video bitrate; the CLI exposes the same presets and custom-size option.
+- Sizes use decimal MB (1 MB = 1,000,000 bytes). Actual output size is an estimate, not a byte-exact guarantee.
 
 ### 3.4 GPU acceleration (roadmap)
 
@@ -126,12 +128,15 @@ The following work was recorded as committed to `feature/mask-preview-multimask`
 - README updated for import and time ranges.
 
 ### 4.2 Export controls
-- Added `ExportSettings` and settings migration.
+- Added `ExportSettings` and schema-v4 settings migration.
 - Added x264/x265 selection, CQP/ABR, QP, bitrate, profile, level, and preset controls.
 - Passed settings through GUI, CLI, pipeline, and media writer.
-- Added tests for encoder arguments and settings migration.
-- **Caveat:** tests were written but not confirmed as executed; real FFmpeg exports and GUI behaviour remain to be checked.
-- **Missing requested feature:** target output size presets/custom size and verified two-pass ABR have not been established by the recorded implementation history.
+- Added target-size Off/Custom/DVD5/DVD9/BDR25 controls and bitrate preview.
+- Added total-file-size budgeting with audio subtraction and container reserve.
+- Added two-pass ABR export with frame-count consistency checks, cancellation handling, temporary output, atomic replacement, and cleanup.
+- Added calculator, settings, CLI, writer, pipeline, destination-preservation, and real FFmpeg integration tests.
+- Linux validation executed: `compileall`, CLI help, and `pytest -q` all succeeded; 49 tests passed, including libx264/libx265 two-pass smoke tests and a real audio-bearing target-size export test.
+- Windows x64 CI is retained as the platform compatibility gate; GUI interaction and long-form real-footage validation remain outstanding.
 
 ### 4.3 Overlapping masks and SmartRemover source safety
 Changes recorded in the branch include:
@@ -239,14 +244,12 @@ For export:
 
 ## 8. Suggested implementation order
 
-1. **Audit current export implementation** in settings, media, pipeline, GUI, CLI, and tests. Confirm exact current branch state before editing.
-2. **Implement target file size**: custom size + DVD5/DVD9/BDR25 presets, with total-file bitrate budgeting and safety margin.
-3. **Implement/verify two-pass ABR** for target-size mode; retain CQP for quality-oriented export.
-4. **Add deterministic tests** for size calculation and FFmpeg argument construction.
-5. **Run real FFmpeg smoke tests** and document actual measured size deviation.
-6. Return to SmartRemover source validation, focusing only on changes that demonstrably improve masked-region reconstruction.
-7. Evaluate GPU execution providers for LaMa ONNX with CPU fallback.
-8. Revisit more advanced generative inpainting only after establishing model requirements, local hardware constraints, temporal consistency, and licensing.
+1. **Windows x64 compatibility gate:** run the reduced GitHub Actions workflow after meaningful milestones, not for every small edit.
+2. **Export validation:** expand real FFmpeg coverage for audio/container combinations, profile/level compatibility, and target-size deviation across durations and codecs.
+3. **GUI validation:** exercise all export controls and settings persistence on Windows.
+4. **SmartRemover validation:** return to source safety only where deterministic tests demonstrate measurable improvements in masked-region reconstruction.
+5. **GPU providers:** evaluate ONNX Runtime CUDA and DirectML with CPU fallback and benchmark end-to-end quality, speed, and memory use.
+6. **Generative inpainting:** assess model requirements, local hardware constraints, temporal consistency, and licensing before choosing a larger model integration.
 
 ## 9. Development and safety rules
 
