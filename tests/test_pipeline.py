@@ -438,6 +438,55 @@ def test_real_x265_output_signals_selected_tier_and_level(tmp_path, tier, expect
     assert level_ids and all(value == "150" for value in level_ids[:2]), trace.stderr
 
 
+@pytest.mark.parametrize(("codec", "level", "tier", "message"), [
+    ("x265", "auto", "main", "requires an explicit HEVC level"),
+    ("x264", "5.0", "main", "only available with x265"),
+])
+def test_invalid_hevc_tier_combinations_rejected_before_ffmpeg(
+        monkeypatch, tmp_path, codec, level, tier, message):
+    import vwstudio.media as media
+
+    started = []
+    monkeypatch.setattr(media, "find_ffmpeg", lambda: "ffmpeg")
+    monkeypatch.setattr(media.subprocess, "Popen", lambda *a, **k: started.append(a))
+    info = VideoInfo(str(tmp_path / "source.mp4"), W, H, FPS, str(FPS), N, N / FPS, None)
+    with pytest.raises(ValueError, match=message):
+        VideoWriter(str(tmp_path / "out.mp4"), info, codec=codec,
+                    level=level, hevc_tier=tier, keep_audio=False)
+    assert not started
+
+
+@pytest.mark.parametrize("pass_number", [1, 2])
+def test_x265_main_tier_is_preserved_in_both_two_pass_commands(
+        monkeypatch, tmp_path, pass_number):
+    import io
+    import vwstudio.media as media
+
+    commands = []
+
+    class FakeProcess:
+        def __init__(self, cmd, **kwargs):
+            commands.append((cmd, kwargs))
+            self.stdin = io.BytesIO()
+
+    monkeypatch.setattr(media, "find_ffmpeg", lambda: "ffmpeg")
+    monkeypatch.setattr(media.subprocess, "Popen", FakeProcess)
+    info = VideoInfo(str(tmp_path / "source.mp4"), W, H, FPS, str(FPS), N, N / FPS, None)
+    stats = str(tmp_path / "stats" / "passlog")
+    os.makedirs(os.path.dirname(stats), exist_ok=True)
+    output = os.devnull if pass_number == 1 else str(tmp_path / "out.mp4")
+    writer = VideoWriter(
+        output, info, codec="x265", rate_control="ABR", bitrate_kbps=47800,
+        level="5.0", hevc_tier="main", pass_number=pass_number,
+        passlogfile=stats, keep_audio=False)
+    cmd = commands[0][0]
+    params = cmd[cmd.index("-x265-params") + 1]
+    assert f"pass={pass_number}" in params
+    assert "level-idc=5.0" in params
+    assert "high-tier=0" in params
+    writer._log.close()
+
+
 @pytest.mark.parametrize("codec", ["x264", "x265"])
 def test_explicit_level_rejects_cqp_before_starting_ffmpeg(monkeypatch, tmp_path, codec):
     import vwstudio.media as media
@@ -568,6 +617,8 @@ def test_old_export_quality_setting_migrates_to_cqp(tmp_path):
     assert settings.export.codec == "x264"
     assert settings.export.rate_control == "CQP"
     assert settings.export.preset == "slow"
+    assert settings.export.hevc_tier == "auto"
+    assert settings.version == 5
 
 
 def test_smart_remover_cleans_overlapping_mask_pixels_only_once():
