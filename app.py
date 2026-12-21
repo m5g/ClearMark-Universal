@@ -1209,6 +1209,12 @@ class App(tk.Tk):
         if not os.path.splitext(out)[1]:
             out += ".mp4"
             self.out_var.set(out)
+        try:
+            from vwstudio.media import validate_output_container
+            validate_output_container(out)
+        except ValueError as e:
+            messagebox.showerror("Unsupported output format", str(e), parent=self)
+            return
         if os.path.abspath(out).lower() == os.path.abspath(self.info.path).lower():
             messagebox.showerror("Pick another name", "Choose a different file name - the original "
                                  "video is never overwritten.", parent=self)
