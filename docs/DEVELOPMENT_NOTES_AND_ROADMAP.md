@@ -616,3 +616,7 @@ Code commits:
 
 
 Validation follow-up: the first Windows run for the level-geometry work completed with 97 passed, 1 skipped and 1 failed. The sole failure was a test fixture selecting H.264 Level 3.2, which is not offered by this application's level selector and was intentionally absent from the supported-level table. The production validator correctly rejected that unsupported value. Updated the positive geometry test to use H.264 Level 4.1 (which is supported and still covers 1280×720 at 60 FPS). No production-code change was needed for this test correction. A fresh Windows x64 run is pending.
+
+
+
+Final Windows gate for the level-geometry changes: Run 81 on commit `aeabb2466bbfe7e73647b51d0174215515236e82` completed successfully on Windows x64 / Python 3.12. Byte-compile and CLI smoke test passed; pytest result: **98 passed, 1 skipped in 39.13 seconds**. The single skip remains the ffprobe-dependent PCM integration test unavailable in the runner image. This run includes the corrected level-geometry tests, the actual H.264/HEVC profile/pixel-format integration checks, and the previous target-size/audio matrix.
