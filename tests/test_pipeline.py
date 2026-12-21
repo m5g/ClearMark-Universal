@@ -255,10 +255,12 @@ def test_x265_abr_main10_export_command(monkeypatch, tmp_path):
     import vwstudio.media as media
 
     commands = []
+    process_kwargs = []
 
     class FakeProcess:
         def __init__(self, cmd, **kwargs):
             commands.append(cmd)
+            process_kwargs.append(kwargs)
             self.stdin = io.BytesIO()
 
     monkeypatch.setattr(media, "find_ffmpeg", lambda: "ffmpeg")
