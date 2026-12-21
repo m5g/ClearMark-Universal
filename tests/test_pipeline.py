@@ -2004,3 +2004,125 @@ def test_final_progress_callback_failure_does_not_report_committed_export_as_fai
 
     assert result == str(output)
     assert output.read_bytes() == b"valid encoded output"
+
+
+def test_video_writer_abort_waits_and_cleans_up_when_kill_fails(tmp_path):
+    import io
+    from vwstudio.media import VideoWriter
+
+    class KillFailureProcess:
+        def __init__(self):
+            self.stdin = io.BytesIO()
+            self.wait_calls = 0
+        def kill(self):
+            raise OSError("synthetic kill failure")
+        def wait(self):
+            self.wait_calls += 1
+            return -1
+
+    output = tmp_path / "partial.mp4"
+    output.write_bytes(b"partial")
+    writer = VideoWriter.__new__(VideoWriter)
+    writer.proc = KillFailureProcess()
+    writer._log = io.BytesIO()
+    writer.out_path = str(output)
+    writer.pass_number = 2
+    writer._abort_done = False
+    writer._process_finished = False
+    log = writer._log
+
+    with pytest.raises(OSError, match="kill failure"):
+        writer.abort()
+
+    assert writer.proc.wait_calls == 1
+    assert log.closed
+    assert not output.exists()
+    # A second cleanup call is safe and does not repeat process operations.
+    writer.abort()
+    assert writer.proc.wait_calls == 1
+
+
+def test_video_writer_abort_reaps_process_when_kill_reports_already_exited(tmp_path):
+    import io
+    from vwstudio.media import VideoWriter
+
+    class ExitedProcess:
+        def __init__(self):
+            self.stdin = io.BytesIO()
+            self.wait_calls = 0
+        def kill(self):
+            raise ProcessLookupError("already exited")
+        def wait(self):
+            self.wait_calls += 1
+            return 0
+
+    writer = VideoWriter.__new__(VideoWriter)
+    writer.proc = ExitedProcess()
+    writer._log = io.BytesIO()
+    writer.out_path = str(tmp_path / "unused.mp4")
+    writer.pass_number = 1
+    writer._abort_done = False
+    writer._process_finished = False
+
+    writer.abort()
+
+    assert writer.proc.wait_calls == 1
+    assert writer._process_finished
+    assert writer._log.closed
+
+
+def test_video_writer_close_is_idempotent_after_successful_wait():
+    import io
+    from vwstudio.media import VideoWriter
+
+    class FinishedProcess:
+        def __init__(self):
+            self.stdin = io.BytesIO()
+            self.wait_calls = 0
+        def wait(self):
+            self.wait_calls += 1
+            return 0
+
+    writer = VideoWriter.__new__(VideoWriter)
+    writer.proc = FinishedProcess()
+    writer._log = io.BytesIO()
+    writer._process_finished = False
+    writer._abort_done = False
+
+    writer.close()
+    writer.close()
+
+    assert writer.proc.wait_calls == 1
+    assert writer._log.closed
+
+
+def test_video_writer_abort_wait_failure_still_closes_log_and_removes_partial(tmp_path):
+    import io
+    from vwstudio.media import VideoWriter
+
+    class WaitFailureProcess:
+        def __init__(self):
+            self.stdin = io.BytesIO()
+            self.killed = False
+        def kill(self):
+            self.killed = True
+        def wait(self):
+            raise OSError("synthetic abort wait failure")
+
+    output = tmp_path / "partial-wait-failure.mp4"
+    output.write_bytes(b"partial")
+    writer = VideoWriter.__new__(VideoWriter)
+    writer.proc = WaitFailureProcess()
+    writer._log = io.BytesIO()
+    writer.out_path = str(output)
+    writer.pass_number = 2
+    writer._abort_done = False
+    writer._process_finished = False
+    log = writer._log
+
+    with pytest.raises(OSError, match="abort wait failure"):
+        writer.abort()
+
+    assert writer.proc.killed
+    assert log.closed
+    assert not output.exists()
