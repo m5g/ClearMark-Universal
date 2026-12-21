@@ -361,7 +361,7 @@ At the time of this note, the unit/command tests and optional real FFmpeg smoke 
 - The subsequent fix passes only the stats basename in x265's native parameter string and sets the FFmpeg process working directory to the stats directory. Input media, cover image, and final output paths are kept absolute when that working directory is used.
 - Windows-only Run 39 for commit `81f479ccf249382af7ab5debd26aad290d9c4d37` passed on Windows x64 / Python 3.12: **56 passed, 1 skipped**. This includes the real libx265 two-pass FFmpeg smoke test and the x265 stats-directory regression.
 - Run 40 for commit `4096a5a071d5270bda566626c99b6e1e46e3f25a` passed at the workflow level, but reported **56 passed, 9 skipped**. The eight new target-size matrix cases were skipped because the test unnecessarily required ffprobe, which is not present in the Windows runner's FFmpeg bundle.
-- The matrix test was revised to construct known synthetic VideoInfo directly and use FFmpeg itself to decode/inspect the output audio stream. This removes the ffprobe dependency while still checking that the resulting audio is AAC. Windows Run 41 is pending for that revision.
+- The matrix test was revised to construct known synthetic VideoInfo directly and use FFmpeg itself to decode/inspect the output audio stream. This removes the ffprobe dependency while still checking that the resulting audio is AAC. Windows Run 41 passed on Windows x64 / Python 3.12: **64 passed, 1 skipped**. All eight target-size matrix cases executed and passed; the remaining skip is the older ffprobe-dependent PCM integration test.
 - These results validate short synthetic exports and command/pipeline behavior; they do not replace a long real-world video test or guarantee byte-exact target sizes.
 
 ## 15. Output-container-aware audio budgeting (2026-12-21)
@@ -440,7 +440,7 @@ All **8 scenarios passed** the file-size ceiling check (no output exceeded 103% 
 
 The output remains below the target, with a notable safety margin. For these deliberately small synthetic targets, the fixed 1 MB reserve is a meaningful part of the budget; this is not representative of DVD5/DVD9/BDR25 where that fixed reserve is proportionally negligible. The test establishes safe budget behavior, not byte-exact filling.
 
-A matching eight-case pytest integration matrix was added to the repository. Its first Windows run skipped all eight cases because it required ffprobe. The test now uses the known synthetic source metadata and FFmpeg's own audio decode/stream report, so the Windows runner only needs FFmpeg. Run 41 is pending.
+A matching eight-case pytest integration matrix was added to the repository. Its first Windows run skipped all eight cases because it required ffprobe. The test now uses the known synthetic source metadata and FFmpeg's own audio decode/stream report, so the Windows runner only needs FFmpeg. Run 41 passed on Windows x64 / Python 3.12: **64 passed, 1 skipped**, including all eight real two-pass matrix cases.
 
 Commits:
 - `4096a5a071d5270bda566626c99b6e1e46e3f25a` — initial duration/codec/audio target-size matrix.

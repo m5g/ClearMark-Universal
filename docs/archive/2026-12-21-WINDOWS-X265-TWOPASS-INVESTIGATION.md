@@ -48,7 +48,7 @@ The command-construction test now verifies:
 - both subprocesses receive the stats directory as `cwd`;
 - the existing pass-one null-muxer and no-audio behavior remains intact.
 
-The Windows real-FFmpeg smoke test remains the decisive integration check. A green result has not yet been observed for the corrected implementation at the time this note was written.
+The Windows real-FFmpeg smoke test was subsequently green in Run 39 (commit `81f479ccf249382af7ab5debd26aad290d9c4d37`): **56 passed, 1 skipped** on Windows x64 / Python 3.12, including the actual libx265 two-pass export.
 
 ## 5. Related export validation findings
 
@@ -80,3 +80,47 @@ Earlier focused FFmpeg 7.1.5 checks in the assistant Linux environment confirmed
 ## 8. Scope and safety conclusion
 
 This was a narrow platform-compatibility defect in the export path. It does not justify expanding the project into general motion analysis, changing SmartRemover's source-selection policy, or modifying mask behavior. The private work branch remains the only development target; the public fork and `main` remain untouched.
+
+
+## 9. Subsequent validation: x265 fix and target-size matrix
+
+### Windows x265 regression gate
+
+Run 39 on commit `81f479ccf249382af7ab5debd26aad290d9c4d37` passed on Windows x64 / Python 3.12: **56 passed, 1 skipped**. Both real FFmpeg two-pass smoke tests passed, including libx265, and the command test verified the working directory for both x265 passes.
+
+### Target-size matrix
+
+The first matrix commit (`4096a5a071d5270bda566626c99b6e1e46e3f25a`) produced Run 40 with **56 passed, 9 skipped**. The eight matrix tests skipped because they unnecessarily required ffprobe, which is not included in the Windows runner's FFmpeg package. The test was corrected in `69e9fcc554749b930c07e252e6333c0e4eca7956`: known synthetic VideoInfo is now constructed directly, and FFmpeg itself decodes the output audio and confirms the AAC stream without ffprobe.
+
+Run 41 on commit `69e9fcc554749b930c07e252e6333c0e4eca7956` passed: **64 passed, 1 skipped in 36.54 seconds**. All eight real VideoWriter/two-pass matrix cases passed on Windows:
+
+- x264 and x265;
+- 6-second and 12-second synthetic sources;
+- compatible AAC copied into MP4;
+- PCM s16le in MOV transcoded to AAC in MP4.
+
+The remaining skipped case is the older dedicated PCM integration test that still requires ffprobe. The eight-case matrix independently verifies the same PCM-to-AAC path without ffprobe.
+
+### Independent Linux FFmpeg 7.1.5 measurements
+
+A separate command-level harness in the assistant Linux environment also passed all eight scenarios. The observed output sizes were:
+
+| Codec | Duration | Audio | Target | Actual | Target used |
+|---|---:|---|---:|---:|---:|
+| x264 | 6 s | AAC copy | 8 MB | 6.07 MB | 75.8% |
+| x264 | 6 s | PCM → AAC | 8 MB | 6.04 MB | 75.5% |
+| x264 | 12 s | AAC copy | 12 MB | 9.31 MB | 77.6% |
+| x264 | 12 s | PCM → AAC | 12 MB | 9.20 MB | 76.7% |
+| x265 | 6 s | AAC copy | 8 MB | 6.58 MB | 82.2% |
+| x265 | 6 s | PCM → AAC | 8 MB | 6.51 MB | 81.4% |
+| x265 | 12 s | AAC copy | 12 MB | 9.31 MB | 77.6% |
+| x265 | 12 s | PCM → AAC | 12 MB | 10.18 MB | 84.9% |
+
+All outputs stayed below the requested ceiling. The 1 MB fixed reserve is proportionally significant for these small synthetic targets, so they intentionally under-fill the budget. This is safe-budget validation, not a byte-exact size claim. On disc-sized targets the fixed reserve is proportionally much smaller.
+
+### Remaining work
+
+- Extend size-deviation checks to a longer duration and targets representative of DVD5/DVD9/BDR25.
+- Validate a real long-form source with variable-complexity content and the actual GUI export path.
+- Keep GPU acceleration/provider benchmarking separate from this export-size validation.
+
