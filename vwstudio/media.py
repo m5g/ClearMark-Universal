@@ -269,8 +269,14 @@ class VideoWriter:
                 else:
                     # x265's stats path is a native x265 parameter, not an
                     # FFmpeg AVOption. Keep it in the same parameter string.
+                    # x265 parses ':' as its parameter separator, so an
+                    # absolute Windows path (C:/...) would be split at the drive
+                    # letter. Run from the stats directory and pass only the
+                    # basename; normalize other file arguments before spawning.
+                    stats_path = os.path.abspath(passlogfile)
+                    self._cwd = os.path.dirname(stats_path) or None
                     cmd += ["-x265-params",
-                            f"pass={pass_number}:stats={passlogfile}"]
+                            f"pass={pass_number}:stats={os.path.basename(stats_path)}"]
         elif rate_control == "CQP":
             if codec == "x264":
                 cmd += ["-qp", str(int(qp))]
@@ -301,8 +307,22 @@ class VideoWriter:
             cmd.append(out_path)
 
         self._log = tempfile.TemporaryFile()
+        popen_kwargs = {}
+        if getattr(self, "_cwd", None):
+            # Relative x265 stats filename is now safe; keep media inputs/outputs
+            # absolute because the working directory changes for this process.
+            cmd = [os.path.abspath(arg) if index in () else arg
+                   for index, arg in enumerate(cmd)]
+            for index, arg in enumerate(cmd):
+                if arg == "-i" and index + 1 < len(cmd):
+                    cmd[index + 1] = os.path.abspath(cmd[index + 1])
+            if cover_image:
+                cmd = [os.path.abspath(arg) if arg == cover_image else arg for arg in cmd]
+            if pass_number != 1 and out_path != os.devnull:
+                cmd[-1] = os.path.abspath(cmd[-1])
+            popen_kwargs["cwd"] = self._cwd
         self.proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
-                                     stderr=self._log, creationflags=_NO_WINDOW)
+                                     stderr=self._log, creationflags=_NO_WINDOW, **popen_kwargs)
 
     def write(self, frame: np.ndarray):
         if frame.shape[1] != self.w or frame.shape[0] != self.h:
