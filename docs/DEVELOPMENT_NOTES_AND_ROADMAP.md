@@ -272,3 +272,28 @@ For export:
 - Source validation should be conservative: reject uncertain temporal sources rather than introduce moving-object ghosts.
 - Motion analysis is strictly subordinate to masked-region source validation.
 - No speculative experiment should be merged into the working code without reproducible evidence.
+
+
+## 11. Export implementation audit (2026-12-21)
+
+A source audit of the current working branch confirmed:
+
+- `ExportSettings` currently stores codec, CQP/ABR, QP, bitrate, profile, level, preset, audio and cover options. It has no target-size fields yet.
+- `VideoWriter` currently builds a single FFmpeg invocation. ABR sets `-b:v`; there is no `-pass`, `-passlogfile`, or two-pass lifecycle.
+- `export_video()` currently iterates `processor.frames()` once and writes one output pass.
+- `Processor.frames()` creates fresh readers and a fresh `SmartRemover` for each iteration. This means a deterministic two-pass export can in principle process the video twice with fresh temporal state, but it must be verified that the two passes produce identical frame counts and that cancellation/errors clean up pass logs and temporary files.
+- The GUI currently exposes codec, CQP/ABR, QP, bitrate, profile, level, preset, audio, and cover options. It has no target-size selector or custom size entry.
+- The CLI currently exposes codec and one-pass CQP/ABR parameters only. No target-size or two-pass options exist.
+- `VideoInfo` has duration and audio codec, but currently does not retain audio stream bitrate. For target-size budgeting, probe should capture audio bitrate when available; when unavailable, use a conservative documented estimate rather than assuming zero.
+- Current output-size reporting occurs only after export. There is no pre-export bitrate estimate.
+
+### Implementation sequence after this audit
+
+1. Extend probing with optional audio bitrate metadata while preserving compatibility with existing positional `VideoInfo` construction.
+2. Add a pure, deterministic target-size budget calculator with tests for DVD5/DVD9/BDR25/custom sizes, audio reserve, mux/container safety margin, invalid durations, and impossible budgets.
+3. Add persisted GUI/CLI target-size settings and show the computed video bitrate before export.
+4. Implement a genuine two-pass FFmpeg path. Pass 1 must process the same cleaned frames and write only encoder statistics; pass 2 must reprocess with fresh pipeline state and produce the final muxed file with audio/cover. Ensure unique pass-log paths, cleanup on success/failure/cancel, and no partial output replacement.
+5. Keep existing one-pass CQP and ABR paths unchanged.
+6. Add command-construction and pipeline lifecycle tests, then run project tests and real short FFmpeg smoke exports before declaring it complete.
+
+No code changes to the encoder were made as part of this audit. Two-pass and target-size remain unimplemented until the above work is completed and validated.
