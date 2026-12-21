@@ -421,6 +421,7 @@ class App(tk.Tk):
         ttk.Checkbutton(f, text="Keep the original audio", variable=v["keep_audio"],
                         command=self._update_summary).pack(anchor="w", pady=(8, 0))
         self.target_size_spin.bind("<KeyRelease>", lambda _e: self._update_summary())
+        self.target_size_spin.bind("<FocusOut>", lambda _e: self._update_summary())
         ttk.Checkbutton(f, text="Embed thumbnail as the video's cover picture",
                         variable=v["embed_cover"]).pack(anchor="w")
         ttk.Checkbutton(f, text="Also save the thumbnail as a .jpg next to the video",
@@ -1218,8 +1219,9 @@ class App(tk.Tk):
                                   else float(self.ex_vars["target_size_mb"].get()))
                 bitrate_kbps = calculate_target_video_bitrate(
                     self.info, target_size_mb, self.ex_vars["keep_audio"].get()).video_bitrate_kbps
-        except (TypeError, ValueError, tk.TclError):
-            messagebox.showerror("Invalid encoding settings", "Enter a valid CQP value and ABR bitrate.", parent=self)
+        except (TypeError, ValueError, tk.TclError) as e:
+            messagebox.showerror("Invalid encoding settings", str(e) or
+                                 "Enter a valid CQP value, ABR bitrate and target size.", parent=self)
             return
         if not 0 <= qp <= 51 or bitrate_kbps <= 0:
             messagebox.showerror("Invalid encoding settings",
