@@ -272,9 +272,31 @@ def test_x265_abr_main10_export_command(monkeypatch, tmp_path):
     assert "libx265" in cmd
     assert cmd[cmd.index("-b:v:0") + 1] == "6000k"
     assert cmd[cmd.index("-profile:v:0") + 1] == "main10"
-    assert cmd[cmd.index("-level:v:0") + 1] == "5.1"
+    assert "level-idc=5.1" in cmd[cmd.index("-x265-params") + 1]
     assert cmd[cmd.index("-pix_fmt:v:0") + 1] == "yuv420p10le"
     assert cmd[cmd.index("-tag:v:0") + 1] == "hvc1"
+    writer._log.close()
+
+
+def test_x265_cqp_merges_level_into_existing_encoder_parameters(monkeypatch, tmp_path):
+    import io
+    import vwstudio.media as media
+
+    commands = []
+
+    class FakeProcess:
+        def __init__(self, cmd, **kwargs):
+            commands.append(cmd)
+            self.stdin = io.BytesIO()
+
+    monkeypatch.setattr(media, "find_ffmpeg", lambda: "ffmpeg")
+    monkeypatch.setattr(media.subprocess, "Popen", FakeProcess)
+    info = VideoInfo(str(tmp_path / "source.mp4"), W, H, FPS, str(FPS), N, N / FPS, None)
+    writer = VideoWriter(str(tmp_path / "out.mp4"), info, codec="x265", rate_control="CQP",
+                         qp=23, profile="main", level="4.1", keep_audio=False)
+    params = commands[0][commands[0].index("-x265-params") + 1]
+    assert "qp=23" in params
+    assert "level-idc=4.1" in params
     writer._log.close()
 
 
