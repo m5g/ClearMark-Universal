@@ -270,6 +270,49 @@ _HEVC_LEVEL_LIMITS = {
     "6.2": (35651584, 4278190080),
 }
 
+# x265 source/Annex A limits: (Main MaxBR, High MaxBR, Main MaxCPB, High MaxCPB)
+# Bitrate values are kbit/s; CPB values are kbit. None means High tier is unavailable.
+_HEVC_LEVEL_RATE_LIMITS = {
+    "3.0": (6000, None, 6000, None),
+    "3.1": (10000, None, 10000, None),
+    "4.0": (12000, 30000, 12000, 30000),
+    "4.1": (20000, 50000, 20000, 50000),
+    "5.0": (25000, 100000, 25000, 100000),
+    "5.1": (40000, 160000, 40000, 160000),
+    "5.2": (60000, 240000, 60000, 240000),
+    "6.0": (60000, 240000, 60000, 240000),
+    "6.1": (120000, 480000, 120000, 480000),
+    "6.2": (240000, 800000, 240000, 800000),
+}
+
+
+def hevc_vbv_limits(level: str, tier: str, bitrate_kbps: int) -> tuple[int, int, str]:
+    """Choose HEVC VBV maxrate/CPB limits and the tier needed by an ABR target.
+
+    Auto stays Main when the target fits Main tier, otherwise selects High when
+    available. Main-only deliberately returns Main limits even when the target
+    is higher; x265 then clamps the ABR target to that tier's MaxBR.
+    """
+    values = _HEVC_LEVEL_RATE_LIMITS.get(str(level).lower())
+    if values is None:
+        raise ValueError(f"Unsupported HEVC level: {level}")
+    main_rate, high_rate, main_cpb, high_cpb = values
+    if str(tier).lower() not in ("auto", "main"):
+        raise ValueError("HEVC tier must be 'auto' or 'main'")
+    if str(tier).lower() == "auto" and bitrate_kbps > main_rate:
+        if high_rate is None:
+            raise ValueError(
+                f"ABR target {bitrate_kbps} kb/s exceeds HEVC level {level} Main-tier "
+                f"maximum {main_rate} kb/s; High tier is not available at this level."
+            )
+        if bitrate_kbps > high_rate:
+            raise ValueError(
+                f"ABR target {bitrate_kbps} kb/s exceeds HEVC level {level} High-tier "
+                f"maximum {high_rate} kb/s."
+            )
+        return high_rate, high_cpb, "high"
+    return main_rate, main_cpb, "main"
+
 
 def validate_encoder_level(codec: str, level: str, width: int, height: int,
                            fps: float) -> None:
@@ -380,6 +423,9 @@ class VideoWriter:
                     f"ABR target {int(bitrate_kbps)} kb/s exceeds H.264 level {level} "
                     f"VBV maximum {h264_vbv[0]} kb/s for the selected profile."
                 )
+        hevc_vbv = None
+        if codec == "x265" and level != "auto" and rate_control == "ABR":
+            hevc_vbv = hevc_vbv_limits(level, hevc_tier, int(bitrate_kbps))
         ext = os.path.splitext(out_path)[1].lower()
 
         cmd = [ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
@@ -470,6 +516,22 @@ class VideoWriter:
                 cmd += ["-x265-params", tier_param]
             else:
                 cmd[params_index + 1] += ":" + tier_param
+        if codec == "x265" and level != "auto":
+            # Explicit levels must constrain both local peak rate and CPB,
+            # and signal the resulting HRD parameters to the decoder.
+            hrd_params = ["hrd=1"]
+            if hevc_vbv is not None:
+                maxrate_kbps, bufsize_kbits, _selected_tier = hevc_vbv
+                hrd_params[0:0] = [
+                    f"vbv-maxrate={maxrate_kbps}",
+                    f"vbv-bufsize={bufsize_kbits}",
+                ]
+            try:
+                params_index = cmd.index("-x265-params")
+            except ValueError:
+                cmd += ["-x265-params", ":".join(hrd_params)]
+            else:
+                cmd[params_index + 1] += ":" + ":".join(hrd_params)
         cmd += ["-pix_fmt:v:0", pix_fmt]
         if codec == "x265" and ext in (".mp4", ".m4v", ".mov"):
             cmd += ["-tag:v:0", "hvc1"]
