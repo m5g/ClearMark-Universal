@@ -268,6 +268,19 @@ def test_explicit_codec_level_accepts_sufficient_geometry(
     assert validate_encoder_level(codec, level, width, height, fps) is None
 
 
+def test_video_writer_rejects_too_low_explicit_level_before_starting_ffmpeg(monkeypatch, tmp_path):
+    import vwstudio.media as media
+
+    started = []
+    monkeypatch.setattr(media, "find_ffmpeg", lambda: "ffmpeg")
+    monkeypatch.setattr(media.subprocess, "Popen", lambda *a, **k: started.append(a))
+    info = VideoInfo(str(tmp_path / "source.mp4"), 1920, 1456, 25.0, "25/1", 25, 1.0, None)
+    with pytest.raises(ValueError, match="H.264 level 4.1 is too low"):
+        VideoWriter(str(tmp_path / "out.mp4"), info, codec="x264", level="4.1",
+                    keep_audio=False)
+    assert not started
+
+
 def test_x264_cqp_export_command_includes_profile_and_level(monkeypatch, tmp_path):
     import io
     import vwstudio.media as media
