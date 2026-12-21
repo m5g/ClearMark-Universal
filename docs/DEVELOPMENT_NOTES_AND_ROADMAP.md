@@ -296,7 +296,7 @@ A source audit of the current working branch confirmed:
 5. Keep existing one-pass CQP and ABR paths unchanged.
 6. Add command-construction and pipeline lifecycle tests, then run project tests and real short FFmpeg smoke exports before declaring it complete.
 
-No code changes to the encoder were made as part of this audit. Two-pass and target-size remain unimplemented until the above work is completed and validated.
+This was the initial pre-implementation audit checklist. The encoder, target-size GUI/CLI and two-pass pipeline were subsequently implemented in sections 12–13 below; validation status is tracked in the latest section.
 
 
 ## 12. Target-size budgeting implementation (2026-12-21)
@@ -319,7 +319,7 @@ Commits:
 - `7e4f986d64055b3ef132b8ca57270f5b77aa8892` — settings schema version 4.
 - `688db370286fb26ce44524a4860cfd1f67f62a18` — settings and FFprobe tests.
 
-These tests have been written but have not been executed. GUI/CLI controls and two-pass encoding are still pending. The 256 kb/s fallback is an estimate; copied audio's actual size can differ, so the reserved overhead remains important and exact final size is not guaranteed by budgeting alone.
+At the time of this original implementation note, these tests had not yet been executed. GUI/CLI controls and two-pass encoding were completed in the subsequent implementation slice below. The 256 kb/s fallback is an estimate; copied audio's actual size can differ, so the reserved overhead remains important and exact final size is not guaranteed by budgeting alone.
 
 ## 13. Two-pass ABR and target-size UI/CLI implementation (2026-12-21)
 
@@ -347,4 +347,12 @@ Commits:
 
 A follow-up compatibility review changed x265 to use its native pass flag and separate stats-path option rather than relying on generic FFmpeg `-pass` support. The separate path argument avoids Windows drive-letter colon parsing. A matching command-construction regression test was added.
 
-Validation status: unit/command tests and an optional real FFmpeg two-pass smoke test have been added. The smoke test exercises x264 and x265 when the installed FFmpeg build exposes each encoder, then decodes the output and checks the frame count. These tests have not yet been executed. In particular, x264 and x265 pass-log compatibility must be confirmed against the FFmpeg builds used on Windows, macOS and Linux before treating this feature as production-validated. The bitrate calculator is an estimate: copied audio bitrate and mux/container overhead can vary, so target-size mode aims at the requested size but cannot promise byte-exact output.
+At the time of this note, the unit/command tests and optional real FFmpeg smoke tests had been added but not yet executed. Their subsequent CI results are recorded in the latest validation section. The bitrate calculator remains an estimate: copied audio bitrate and mux/container overhead can vary, so target-size mode aims at the requested size but cannot promise byte-exact output.
+
+## 14. CI validation and target-size integration coverage (2026-12-21)
+
+- GitHub Actions now runs on `feature/mask-preview-multimask` as well as `main`; superseded runs are cancelled automatically.
+- Run 14 completed successfully across all four configured matrix jobs: Windows/Python 3.10, Windows/Python 3.12, Ubuntu/Python 3.10 and Ubuntu/Python 3.12.
+- Each completed matrix job reports 48 passed tests. Both real FFmpeg two-pass smoke cases (libx264 and libx265) passed on Windows and Ubuntu.
+- A further integration test was added to generate a real AAC audio source, calculate a 12 MB target budget, export through two-pass x264 with audio retained, check the resulting file-size range, and decode the output audio. This newly added test is awaiting the next CI run.
+- These results validate short synthetic exports and command/pipeline behavior; they do not replace a long real-world video test or guarantee byte-exact target sizes.
