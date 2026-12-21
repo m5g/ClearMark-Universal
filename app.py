@@ -368,7 +368,7 @@ class App(tk.Tk):
         self.ex_vars = {
             "codec": tk.StringVar(), "rate_control": tk.StringVar(),
             "qp": tk.IntVar(), "bitrate_kbps": tk.IntVar(),
-            "profile": tk.StringVar(), "level": tk.StringVar(),
+            "profile": tk.StringVar(), "level": tk.StringVar(), "hevc_tier": tk.StringVar(),
             "preset": tk.StringVar(), "keep_audio": tk.BooleanVar(),
             "embed_cover": tk.BooleanVar(), "save_thumbnail": tk.BooleanVar(),
             "target_size_mode": tk.StringVar(), "target_size_mb": tk.DoubleVar(),
@@ -413,6 +413,11 @@ class App(tk.Tk):
         _, self.level_combo = self._combo_row(
             f, "Level", v["level"], ["auto", "3.0", "3.1", "4.0", "4.1", "5.0", "5.1", "5.2", "6.0", "6.1", "6.2"])
         self.level_combo.bind("<<ComboboxSelected>>", lambda _e: self._update_encoder_options())
+        _, self.hevc_tier_combo = self._combo_row(
+            f, "HEVC tier", v["hevc_tier"], ["auto", "main"])
+        self.hevc_tier_combo.bind("<<ComboboxSelected>>", lambda _e: self._update_summary())
+        ttk.Label(f, text="Auto prefers Main and permits High only when the bitrate requires it. Main only limits compatibility to Main tier.",
+                  style="Hint.TLabel", wraplength=self.px(390)).pack(anchor="w", pady=(1, 3))
         self._combo_row(f, "Preset", v["preset"], ["ultrafast", "veryfast", "fast", "medium", "slow"])
         ttk.Label(f, text="Slower preset = smaller file at the same rate-control target.",
                   style="Hint.TLabel").pack(anchor="w")
@@ -455,6 +460,7 @@ class App(tk.Tk):
         if not hasattr(self, "ex_vars"):
             return
         codec = self.ex_vars["codec"].get()
+        self.hevc_tier_combo.configure(state="readonly" if codec == "x265" else "disabled")
         profiles = ["auto", "baseline", "main", "high"] if codec == "x264" else ["auto", "main", "main10"]
         self.profile_combo["values"] = profiles
         if self.ex_vars["profile"].get() not in profiles:
@@ -1269,7 +1275,7 @@ class App(tk.Tk):
                          codec=ex.codec,
                          rate_control="ABR" if ex.target_size_mode != "off" else ex.rate_control,
                          qp=qp, bitrate_kbps=bitrate_kbps, profile=ex.profile, level=ex.level,
-                         two_pass=ex.target_size_mode != "off")
+                         hevc_tier=ex.hevc_tier, two_pass=ex.target_size_mode != "off")
             return out
 
         def done(path):
