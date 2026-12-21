@@ -260,6 +260,7 @@ def test_x264_cqp_export_command_includes_profile_and_level(monkeypatch, tmp_pat
     assert "libx264" in cmd
     assert cmd[cmd.index("-qp") + 1] == "23"
     assert cmd[cmd.index("-profile:v:0") + 1] == "high"
+    assert cmd[cmd.index("-x264-params") + 1] == "cabac=1:8x8dct=1"
     assert cmd[cmd.index("-level:v:0") + 1] == "4.1"
     assert cmd[cmd.index("-c:a") + 1] == "copy"
     writer._log.close()
@@ -316,6 +317,7 @@ def test_x265_cqp_merges_level_into_existing_encoder_parameters(monkeypatch, tmp
 
 
 @pytest.mark.parametrize(("codec", "profile", "reported_profile", "pixel_format"), [
+    ("x264", "main", "Main", "yuv420p"),
     ("x264", "high", "High", "yuv420p"),
     ("x265", "main", "Main", "yuv420p"),
     ("x265", "main10", "Main 10", "yuv420p10le"),
@@ -339,7 +341,7 @@ def test_real_encoder_output_matches_selected_profile_and_pixel_format(
     info = VideoInfo(str(tmp_path / "source.mp4"), 320, 240, 24.0, "24/1", 12, 0.5, None)
     output = str(tmp_path / f"{codec}-{profile}.mp4")
     writer = VideoWriter(
-        output, info, codec=codec, preset="medium", profile=profile,
+        output, info, codec=codec, preset="ultrafast", profile=profile,
         level="4.1" if profile != "main10" else "5.1", keep_audio=False)
     try:
         rng = np.random.default_rng(20261221)
