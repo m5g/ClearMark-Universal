@@ -936,3 +936,27 @@ Key conclusions:
 Decision: do not add speculative hand-written MaxMvsPer2Mb/MinCR preflight rules. Keep output-level bitstream tests for reliably inspectable fields and rely on encoder-side enforcement for the constraints the selected encoder actually implements. A future requirement for formal certification should use a dedicated bitstream conformance analyzer rather than extending a partial application validator.
 
 This was a research/documentation-only milestone. No production code changed and no new CI run was triggered. Latest Windows x64 / Python 3.12 gate remains **116 passed, 1 skipped** (run 50864393584). GUI interaction and representative long-form footage validation remain outstanding.
+
+
+## Export pipeline reliability and failure-path tests (2026-12-22)
+
+The latest Windows-only CI run **50888551452** completed successfully on commit `9277c44dab6549af7aee10c7651e3b8c75f95127`:
+
+- Windows x64 / Python 3.12.
+- Byte-compilation passed.
+- CLI smoke test passed.
+- Pytest: **119 passed, 1 skipped in 47.81 seconds**.
+- New checks passed for unreadable source rejection, empty single-pass stream rejection, and cleanup of a cover-image temporary file when conversion fails.
+- The one skip remains the older ffprobe-dependent PCM integration test; the eight-case FFmpeg target-size/audio matrix independently verifies the PCM-to-AAC path.
+
+A follow-up failure-path review found that the export pipeline already uses a sibling `.part` output and only calls `os.replace` after the encoder has closed successfully and the frame-count/cancellation checks pass. The final destination therefore remains untouched on ordinary encoder failure, cancellation, or a frame-count mismatch. Pass logs and cover temporaries are cleaned in `finally`.
+
+Added three regression tests on the working branch to make those guarantees explicit:
+
+- A simulated single-pass FFmpeg close failure writes a truncated temporary output and raises; the previous destination must remain byte-for-byte unchanged and the partial file must be removed.
+- Cancellation immediately after two-pass analysis must prevent pass 2 from starting, preserve the previous destination, and clean pass-log artifacts.
+- Cancellation during pass 2 must abort the active writer, remove the partial output, and preserve the previous destination.
+
+These tests extend failure-path coverage; they do not claim a new production-code fix. The Windows CI run for the new tests is pending. The review and test rationale are archived in `docs/archive/2026-12-22-EXPORT-FAILURE-CANCELLATION-AUDIT.md`.
+
+Interactive GUI testing and representative long-form broadcast-footage validation remain outstanding.
