@@ -1745,3 +1745,140 @@ def test_cover_temp_file_is_cleaned_when_cover_conversion_fails(monkeypatch, tmp
     assert len(created) == 1
     assert not os.path.exists(created[0])
     assert not os.path.exists(output)
+
+
+
+def test_single_pass_ffmpeg_failure_preserves_existing_destination(monkeypatch, tmp_path):
+    import vwstudio.pipeline as pipeline
+
+    info = VideoInfo("source.mp4", W, H, FPS, str(FPS), 2, 2 / FPS, None)
+    output = tmp_path / "existing-single.mp4"
+    output.write_bytes(b"previous output")
+
+    class FakeProcessor:
+        def frames(self):
+            for _ in range(2):
+                yield np.zeros((H, W, 3), np.uint8)
+
+    class FailedProc:
+        def poll(self):
+            return 1
+
+    class FailedWriter:
+        def __init__(self, path, *args, **kwargs):
+            self.out_path = path
+            self.proc = FailedProc()
+        def write(self, frame):
+            pass
+        def close(self):
+            with open(self.out_path, "wb") as stream:
+                stream.write(b"truncated encode")
+            raise RuntimeError("ffmpeg failed (exit 1): synthetic failure")
+        def abort(self):
+            raise AssertionError("an exited FFmpeg process must not be aborted")
+
+    monkeypatch.setattr(pipeline, "VideoWriter", FailedWriter)
+    with pytest.raises(RuntimeError, match="synthetic failure"):
+        export_video(info, str(output), FakeProcessor())
+
+    assert output.read_bytes() == b"previous output"
+    assert not (tmp_path / "existing-single.mp4.part.mp4").exists()
+
+
+def test_two_pass_cancellation_after_analysis_preserves_destination_and_cleans_stats(
+        monkeypatch, tmp_path):
+    import threading
+    import vwstudio.pipeline as pipeline
+
+    info = VideoInfo("source.mp4", W, H, FPS, str(FPS), 2, 2 / FPS, None)
+    output = tmp_path / "existing-after-analysis.mp4"
+    output.write_bytes(b"previous output")
+    cancel = threading.Event()
+    calls = []
+
+    class FakeProcessor:
+        def frames(self):
+            calls.append("frames")
+            for _ in range(2):
+                yield np.zeros((H, W, 3), np.uint8)
+
+    class FinishedProc:
+        def poll(self):
+            return 0
+
+    class FakeWriter:
+        def __init__(self, path, *args, **kwargs):
+            self.out_path = path
+            self.proc = FinishedProc()
+            self.pass_number = kwargs.get("pass_number")
+            calls.append(("writer", self.pass_number))
+        def write(self, frame):
+            pass
+        def close(self):
+            if self.pass_number == 1:
+                cancel.set()
+        def abort(self):
+            raise AssertionError("completed analysis process must not be aborted")
+
+    monkeypatch.setattr(pipeline, "VideoWriter", FakeWriter)
+    with pytest.raises(pipeline.Cancelled):
+        export_video(info, str(output), FakeProcessor(), rate_control="ABR",
+                     bitrate_kbps=900, two_pass=True, cancel=cancel)
+
+    assert calls.count(("writer", 1)) == 1
+    assert ("writer", 2) not in calls
+    assert calls.count("frames") == 1
+    assert output.read_bytes() == b"previous output"
+    assert not (tmp_path / "existing-after-analysis.mp4.part.mp4").exists()
+
+
+def test_two_pass_cancellation_during_final_encode_preserves_destination(
+        monkeypatch, tmp_path):
+    import threading
+    import vwstudio.pipeline as pipeline
+
+    info = VideoInfo("source.mp4", W, H, FPS, str(FPS), 3, 3 / FPS, None)
+    output = tmp_path / "existing-during-encode.mp4"
+    output.write_bytes(b"previous output")
+    cancel = threading.Event()
+    calls = []
+
+    class FakeProcessor:
+        def frames(self):
+            calls.append("frames")
+            for _ in range(3):
+                yield np.zeros((H, W, 3), np.uint8)
+
+    class FakeProc:
+        def __init__(self):
+            self.code = None
+        def poll(self):
+            return self.code
+
+    class FakeWriter:
+        def __init__(self, path, *args, **kwargs):
+            self.out_path = path
+            self.proc = FakeProc()
+            self.pass_number = kwargs.get("pass_number")
+            calls.append(("writer", self.pass_number))
+        def write(self, frame):
+            if self.pass_number == 2:
+                with open(self.out_path, "wb") as stream:
+                    stream.write(b"partial output")
+                cancel.set()
+        def close(self):
+            self.proc.code = 0
+        def abort(self):
+            self.proc.code = -9
+            if os.path.exists(self.out_path):
+                os.remove(self.out_path)
+
+    monkeypatch.setattr(pipeline, "VideoWriter", FakeWriter)
+    with pytest.raises(pipeline.Cancelled):
+        export_video(info, str(output), FakeProcessor(), rate_control="ABR",
+                     bitrate_kbps=900, two_pass=True, cancel=cancel)
+
+    assert calls.count(("writer", 1)) == 1
+    assert calls.count(("writer", 2)) == 1
+    assert output.read_bytes() == b"previous output"
+    assert not (tmp_path / "existing-during-encode.mp4.part.mp4").exists()
