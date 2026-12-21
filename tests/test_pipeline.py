@@ -361,9 +361,80 @@ def test_x265_abr_main10_export_command(monkeypatch, tmp_path):
     assert cmd[cmd.index("-b:v:0") + 1] == "6000k"
     assert cmd[cmd.index("-profile:v:0") + 1] == "main10"
     assert "level-idc=5.1" in cmd[cmd.index("-x265-params") + 1]
+    assert "high-tier=1" in cmd[cmd.index("-x265-params") + 1]
     assert cmd[cmd.index("-pix_fmt:v:0") + 1] == "yuv420p10le"
     assert cmd[cmd.index("-tag:v:0") + 1] == "hvc1"
     writer._log.close()
+
+
+
+
+
+@pytest.mark.parametrize(("tier", "expected_param"), [("auto", "high-tier=1"), ("main", "high-tier=0")])
+def test_x265_tier_policy_is_explicit_in_encoder_parameters(
+        monkeypatch, tmp_path, tier, expected_param):
+    import io
+    import vwstudio.media as media
+
+    commands = []
+
+    class FakeProcess:
+        def __init__(self, cmd, **kwargs):
+            commands.append(cmd)
+            self.stdin = io.BytesIO()
+
+    monkeypatch.setattr(media, "find_ffmpeg", lambda: "ffmpeg")
+    monkeypatch.setattr(media.subprocess, "Popen", FakeProcess)
+    info = VideoInfo(str(tmp_path / "source.mp4"), W, H, FPS, str(FPS), N, N / FPS, None)
+    writer = VideoWriter(
+        str(tmp_path / "out.mp4"), info, codec="x265", rate_control="ABR",
+        bitrate_kbps=47800, profile="main", level="5.0", hevc_tier=tier,
+        keep_audio=False)
+    params = commands[0][commands[0].index("-x265-params") + 1]
+    assert "level-idc=5.0" in params
+    assert expected_param in params
+    writer._log.close()
+
+
+@pytest.mark.parametrize(("tier", "expected_flag"), [("auto", "1"), ("main", "0")])
+def test_real_x265_output_signals_selected_tier_and_level(tmp_path, tier, expected_flag):
+    """Inspect VPS profile-tier-level fields from the actual HEVC bitstream."""
+    import subprocess
+    from vwstudio.media import find_ffmpeg
+
+    ffmpeg = find_ffmpeg()
+    if not ffmpeg:
+        pytest.skip("FFmpeg is not installed")
+    available = subprocess.run(
+        [ffmpeg, "-hide_banner", "-encoders"],
+        capture_output=True, text=True, timeout=30)
+    if "libx265" not in (available.stdout + available.stderr):
+        pytest.skip("libx265 is not available in this FFmpeg build")
+
+    info = VideoInfo(str(tmp_path / "source.mp4"), 320, 240, 24.0, "24/1", 12, 0.5, None)
+    output = str(tmp_path / f"x265-tier-{tier}.mp4")
+    writer = VideoWriter(
+        output, info, codec="x265", preset="ultrafast", rate_control="ABR",
+        bitrate_kbps=47800, profile="main", level="5.0", hevc_tier=tier,
+        keep_audio=False)
+    try:
+        rng = np.random.default_rng(20261221)
+        for _ in range(info.frame_count):
+            writer.write(rng.integers(0, 256, (info.height, info.width, 3), dtype=np.uint8))
+        writer.close()
+    except Exception:
+        writer.abort()
+        raise
+
+    trace = subprocess.run(
+        [ffmpeg, "-hide_banner", "-loglevel", "info", "-i", output,
+         "-c:v", "copy", "-bsf:v", "trace_headers", "-f", "null", os.devnull],
+        capture_output=True, text=True, timeout=45)
+    assert trace.returncode == 0, trace.stderr
+    tier_flags = re.findall(r"general_tier_flag\\s+1 = ([01])", trace.stderr)
+    level_ids = re.findall(r"general_level_idc\\s+01100110 = (\\d+)", trace.stderr)
+    assert tier_flags and all(flag == expected_flag for flag in tier_flags[:2]), trace.stderr
+    assert level_ids and all(value == "150" for value in level_ids[:2]), trace.stderr
 
 
 @pytest.mark.parametrize("codec", ["x264", "x265"])
