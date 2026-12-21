@@ -770,8 +770,10 @@ def test_two_pass_writer_commands_separate_analysis_from_final_mux(
     else:
         analysis_params = analysis[analysis.index("-x265-params") + 1]
         final_params = final[final.index("-x265-params") + 1]
-        assert f"pass=1:stats={stats}" == analysis_params
-        assert f"pass=2:stats={stats}" == final_params
+        assert analysis_params == "pass=1"
+        assert final_params == "pass=2"
+        assert analysis[analysis.index("-x265-stats") + 1] == stats
+        assert final[final.index("-x265-stats") + 1] == stats
     assert "-an" in analysis
     assert "-f" in analysis and analysis[analysis.index("-f") + 1] == "null"
     assert analysis[-1] == os.devnull
