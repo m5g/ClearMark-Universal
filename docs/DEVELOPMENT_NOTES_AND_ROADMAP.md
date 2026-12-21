@@ -325,7 +325,7 @@ These tests have been written but have not been executed. GUI/CLI controls and t
 
 The next implementation slice adds the two-pass path and exposes target-size mode:
 
-- VideoWriter accepts pass 1 / pass 2 and a unique pass-log prefix. Pass 1 receives processed raw frames only, writes encoder statistics to FFmpeg's null muxer, and does not open or mux source audio or cover art. Pass 2 uses the same bitrate and pass log, then writes the final container with the existing audio/cover handling.
+- VideoWriter accepts pass 1 / pass 2 and a unique pass-log prefix. x264 uses FFmpeg's generic `-pass` / `-passlogfile`; x265 uses its native `-x265-params pass=N:stats=...` path for compatibility with FFmpeg builds predating generic libx265 pass support. Pass 1 receives processed raw frames only, writes encoder statistics to FFmpeg's null muxer, and does not open or mux source audio or cover art. Pass 2 uses the same bitrate and pass log, then writes the final container with the existing audio/cover handling.
 - export_video() now supports two_pass=True for ABR only. It iterates processor.frames() twice; each iteration constructs a fresh SmartRemover temporal stream. It checks that both passes produce the same number of frames, honours cancellation between frames and between passes, writes to a temporary output, replaces the destination only after successful completion, and cleans temporary pass logs/output on failure or cancellation.
 - The null-device abort path is guarded so a failed analysis pass can never try to delete the operating system's null device.
 - The Export GUI now offers off, DVD5, DVD9, BDR25, and custom; the agreed presets are 4480, 8150, and 23800 decimal MB. It displays the calculated video bitrate and whether the audio bitrate is estimated. Selecting a target size overrides the manual rate-control choice with two-pass ABR while leaving the stored CQP preference intact for when target-size mode is off.
@@ -344,5 +344,7 @@ Commits:
 - 29e9209e7ebe362000c11faae709c3a606525b4e — target-size CLI argument tests.
 - b4a20a22ca6031cdbcce4e7d291948f1bf40f6a4 — verify destination preservation when two-pass frame counts differ.
 - f8f362a04e8e055aad1f8529ce07f25848216fe8 — record the lifecycle regression test in this roadmap.
+
+A follow-up compatibility review changed x265 to use its native pass/stats parameters rather than relying on generic FFmpeg `-pass` support. A matching command-construction regression test was added.
 
 Validation status: tests have been added but have not been executed. No real FFmpeg two-pass smoke export has been run yet. In particular, x264 and x265 pass-log compatibility must be confirmed against the FFmpeg builds used on Windows, macOS and Linux before treating this feature as production-validated. The bitrate calculator is an estimate: copied audio bitrate and mux/container overhead can vary, so target-size mode aims at the requested size but cannot promise byte-exact output.
