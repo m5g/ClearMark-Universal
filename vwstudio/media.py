@@ -330,6 +330,7 @@ class VideoWriter:
             raise ValueError("ABR bitrate must be greater than zero")
         # Both encoders use even dimensions for the selected 4:2:0 pixel formats.
         self.w, self.h = info.width - info.width % 2, info.height - info.height % 2
+        validate_encoder_level(codec, level, self.w, self.h, info.fps)
         ext = os.path.splitext(out_path)[1].lower()
 
         cmd = [ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
