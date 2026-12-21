@@ -144,6 +144,8 @@ def main(argv=None) -> int:
         parser.error("x265 supports main or main10 profiles here")
     if args.codec == "x264" and args.hevc_tier != "auto":
         parser.error("--hevc-tier applies only to x265")
+    if args.codec == "x265" and args.hevc_tier == "main" and args.level == "auto":
+        parser.error("--hevc-tier main requires an explicit --level")
     if (args.target_size == "off" and args.crf is None
             and args.level != "auto" and args.rate_control == "CQP"):
         parser.error("An explicit level requires ABR; CQP has no peak-bitrate/CPB guarantee. "
