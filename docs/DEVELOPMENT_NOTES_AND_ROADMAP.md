@@ -500,3 +500,23 @@ To address the under-filled low-complexity fixture, a deterministic 320×180 / 2
 | 60 s | AAC copy | 64 MB | 59.65 MB | 93.2% |
 
 This is a better rate-control stress check than the low-complexity fixture, and it demonstrates useful target utilization without exceeding the budget. It is still synthetic 320×180 material, not representative broadcast footage or a full application export. No claim is made about DVD/BDR-sized output yet.
+
+
+### GUI export audit — target-size preview synchronization (2026-12-21)
+
+A static review of the Export tab and export call path found that the actual export recalculated its bitrate using the selected destination extension, but the explanatory bitrate preview was not guaranteed to refresh when the destination path was edited. This could leave the displayed audio/video budget stale when switching between containers with different audio-copy compatibility. The custom-size preview also relied on key/focus events rather than observing all variable changes.
+
+Fixed in `app.py`:
+- trace destination-path changes and custom target-size changes to refresh the export summary;
+- show the audio bitrate allocation (or “no audio”) alongside the calculated video bitrate;
+- retain the existing export-time recalculation as the authoritative value, so the preview is informational and cannot override the actual budget.
+
+Commit: `e8d19a54e0441655b8a0e298c232f9b4a72c70d0`.
+
+Validation status: source-level audit only. No GUI session was launched in this environment, and no new Windows CI run was triggered for this small UI-only change. Re-run the Windows x64 gate at the next meaningful code milestone; manually verify that changing MP4/MKV destination and custom size refreshes the displayed audio/video budget.
+
+Other export-path observations:
+- GUI target-size export recalculates the budget with the final output path and passes two-pass ABR to `export_video`.
+- CLI target-size export also calculates against its final output path and selects two-pass ABR.
+- Settings schema v4 persists target mode and custom decimal-MB value; legacy settings receive safe defaults.
+- Full GUI validation, destination-container coverage, and real long-form export remain outstanding.
