@@ -416,7 +416,7 @@ class App(tk.Tk):
         _, self.hevc_tier_combo = self._combo_row(
             f, "HEVC tier", v["hevc_tier"], ["auto", "main"])
         self.hevc_tier_combo.bind("<<ComboboxSelected>>", lambda _e: self._update_summary())
-        ttk.Label(f, text="Auto prefers Main and permits High only when the bitrate requires it. Main only limits compatibility to Main tier.",
+        ttk.Label(f, text="With an explicit level, Auto prefers Main and permits High if needed. Main only can reduce bitrate (and output size) to stay within Main-tier limits.",
                   style="Hint.TLabel", wraplength=self.px(390)).pack(anchor="w", pady=(1, 3))
         self._combo_row(f, "Preset", v["preset"], ["ultrafast", "veryfast", "fast", "medium", "slow"])
         ttk.Label(f, text="Slower preset = smaller file at the same rate-control target.",
@@ -460,12 +460,15 @@ class App(tk.Tk):
         if not hasattr(self, "ex_vars"):
             return
         codec = self.ex_vars["codec"].get()
-        self.hevc_tier_combo.configure(state="readonly" if codec == "x265" else "disabled")
+        explicit_level = self.ex_vars["level"].get() != "auto"
+        if not explicit_level:
+            self.ex_vars["hevc_tier"].set("auto")
+        self.hevc_tier_combo.configure(
+            state="readonly" if codec == "x265" and explicit_level else "disabled")
         profiles = ["auto", "baseline", "main", "high"] if codec == "x264" else ["auto", "main", "main10"]
         self.profile_combo["values"] = profiles
         if self.ex_vars["profile"].get() not in profiles:
             self.ex_vars["profile"].set("auto")
-        explicit_level = self.ex_vars["level"].get() != "auto"
         rate_values = ["ABR"] if explicit_level else ["CQP", "ABR"]
         self.rate_control_combo["values"] = rate_values
         if self.ex_vars["rate_control"].get() not in rate_values:
