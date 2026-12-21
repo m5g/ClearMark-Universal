@@ -433,7 +433,7 @@ def test_real_x265_output_signals_selected_tier_and_level(tmp_path, tier, expect
         capture_output=True, text=True, timeout=45)
     assert trace.returncode == 0, trace.stderr
     tier_flags = re.findall(r"general_tier_flag\s+1 = ([01])", trace.stderr)
-    level_ids = re.findall(r"general_level_idc\s+01100110 = (\d+)", trace.stderr)
+    level_ids = re.findall(r"general_level_idc\s+[01]{8} = (\d+)", trace.stderr)
     assert tier_flags and all(flag == expected_flag for flag in tier_flags[:2]), trace.stderr
     assert level_ids and all(value == "150" for value in level_ids[:2]), trace.stderr
 
