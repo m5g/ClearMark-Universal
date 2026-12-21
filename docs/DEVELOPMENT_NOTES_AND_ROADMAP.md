@@ -529,3 +529,12 @@ A review of the GUI's editable destination path found that the file dialog adver
 Added early validation for the supported output containers: MP4, M4V, MOV and MKV. The GUI now reports a clear validation message before starting a background job; the export pipeline and direct VideoWriter construction independently enforce the same rule. This also protects CLI and programmatic callers. Regression tests cover accepted extensions, unsupported/empty extensions, and rejection before a partial output is created.
 
 Validation status: source-level change and regression tests added; Windows x64 CI has not yet been run. The next meaningful milestone should run the Windows gate together with the existing encoder and target-size matrix.
+
+### Encoder profile validation and HEVC level follow-up (2026-12-21)
+
+- Windows x64 / Python 3.12 CI Run 61 passed on commit `93f9dbee553b5eb0a8efd536d2dcb3666d67f52d`: **75 passed, 1 skipped**. This includes the x264/x265 two-pass smoke tests, all eight target-size/audio matrix cases, output-container validation, and the HEVC level regression test. The one skip is the older PCM integration test that requires ffprobe, which is not present in the Windows runner image.
+- Fixed HEVC level mapping: x265 now receives `level-idc=<level>` through `-x265-params`, rather than the generic FFmpeg `-level` option. The requested level was independently confirmed in an FFprobe inspection of a real Linux x265 output.
+- Added early encoder/profile compatibility validation in `VideoWriter`: x264 accepts `auto/baseline/main/high`; x265 accepts `auto/main/main10`. Invalid combinations now fail with a clear ValueError before FFmpeg starts instead of failing later during encoding.
+- Added parametrized regression coverage for incompatible profile combinations.
+- Added M4V to the GUI output Save As filter; the writer and output-container validator already supported it.
+- Follow-up CI is required for commits after Run 61, including the new profile compatibility validation. Run 61 does not validate those later changes.
