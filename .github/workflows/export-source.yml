@@ -1,0 +1,29 @@
+name: Temporary source export
+
+on:
+  push:
+    branches: [feature/mask-preview-multimask]
+    paths:
+      - ".github/workflows/export-source.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: Package source (Windows x64)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create source archive
+        shell: pwsh
+        run: |
+          $exclude = @(".git", ".pytest_cache", "__pycache__")
+          Get-ChildItem -Force | Where-Object { $_.Name -notin $exclude } | ForEach-Object {
+            Compress-Archive -Path $_.FullName -DestinationPath "$env:RUNNER_TEMP\clearmark-source.zip" -Update
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: clearmark-source
+          path: ${{ runner.temp }}/clearmark-source.zip
+          retention-days: 1
