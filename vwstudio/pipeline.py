@@ -206,18 +206,34 @@ def export_video(info: VideoInfo, out_path: str, processor: Processor, crf: int 
             raise Cancelled()
         os.replace(tmp_out, out_path)
         if progress:
-            progress(info.frame_count, info.frame_count)
+            # The output is committed. A UI callback failure must not report the
+            # completed export as failed or imply that the destination was rolled back.
+            try:
+                progress(info.frame_count, info.frame_count)
+            except Exception:
+                pass
         return out_path
     except Exception:
         for writer in writers:
-            if writer.proc.poll() is None:
-                writer.abort()
+            try:
+                if writer.proc.poll() is None:
+                    writer.abort()
+            except Exception:
+                # Preserve the original export error while still attempting
+                # cleanup of the remaining writers and temporary output.
+                pass
         if os.path.exists(tmp_out):
-            os.remove(tmp_out)
+            try:
+                os.remove(tmp_out)
+            except OSError:
+                pass
         raise
     finally:
         if cover_path and os.path.exists(cover_path):
-            os.remove(cover_path)
+            try:
+                os.remove(cover_path)
+            except OSError:
+                pass
         if passlog_prefix:
             import glob
             for path in glob.glob(passlog_prefix + "*"):
