@@ -447,3 +447,27 @@ Commits:
 - `69e9fcc554749b930c07e252e6333c0e4eca7956` — remove the matrix's ffprobe dependency.
 
 Next: confirm Run 41 executes all eight cases; then extend the matrix to a longer duration and larger target representative of disc presets. Real broadcast footage and full-length exports remain separate validation gates.
+
+
+### Extended-duration x264 check and disc-budget projection
+
+An additional assistant-Linux FFmpeg 7.1.5 harness extended x264 checks to 30 and 60 seconds with proportionally larger targets. All four scenarios remained below the target ceiling:
+
+| Duration | Audio path | Target | Actual | Target used |
+|---:|---|---:|---:|---:|
+| 30 s | AAC copy | 32 MB | 27.45 MB | 85.8% |
+| 30 s | PCM → AAC | 32 MB | 27.39 MB | 85.6% |
+| 60 s | AAC copy | 64 MB | 58.43 MB | 91.3% |
+| 60 s | PCM → AAC | 64 MB | 57.79 MB | 90.3% |
+
+The same 30/60-second x265 harness did not finish within the 5-minute execution window in this Linux environment, so no long-duration x265 result is claimed. Short/medium x265 is covered by the eight-case Windows matrix.
+
+For the known 64-minute source duration, the current budget formula (3% overhead plus 1 MB fixed reserve) projects these approximate video bitrates:
+
+| Preset | With 192 kb/s audio | With 256 kb/s audio |
+|---|---:|---:|
+| DVD5 (4480 MB) | 8.86 Mb/s | 8.80 Mb/s |
+| DVD9 (8150 MB) | 16.28 Mb/s | 16.21 Mb/s |
+| BDR25 (23800 MB) | 47.90 Mb/s | 47.84 Mb/s |
+
+These are arithmetic projections only; no multi-gigabyte DVD/BDR export was generated. The next meaningful validation is a longer x265 test using a less expensive controlled fixture, followed by a real 64-minute export and file-size measurement.
