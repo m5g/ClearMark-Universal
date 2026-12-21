@@ -771,3 +771,14 @@ Level 5 Main/High maximum bitrates are 25/100 Mb/s; Level 5.1 Main/High are 40/1
 - ITU-T H.265 Annex A: https://www.itu.int/rec/T-REC-H.265
 
 Validation status: direct encoder experiments passed on Linux / FFmpeg 7.1.5. Windows x64 CI for the application integration and regression tests is pending.
+
+### Windows CI first pass and test-harness corrections
+
+The first Windows x64 / Python 3.12 run for this milestone (run **50861397117**) completed byte-compilation and CLI smoke checks successfully, then reported **106 passed, 4 failed, 1 skipped**. Review showed no production encoder failure; the four failures were test expectations that had not been updated for the new explicit tier parameter and schema version, plus one overly strict trace-header regex:
+
+- The `general_tier_flag` parser assumed the displayed bit offset was always `1`; FFmpeg's trace output displays offset `0` when the flag value is zero. The test now accepts either bit offset while asserting the actual parsed value.
+- The invalid-combination test now matches the actual clear validation message.
+- The settings round-trip expectation now uses schema version 5 and verifies the default tier migration.
+- The existing two-pass x265 test now expects the appended `high-tier=1` parameter, while separately checking that pass number and stats path remain intact.
+
+These are regression-test corrections only; the encoder policy is unchanged. The updated Windows gate is pending.
