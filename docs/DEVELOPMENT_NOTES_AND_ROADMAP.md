@@ -871,3 +871,34 @@ Windows x64 / Python 3.12 workflow run **50862774470** completed successfully on
 - The one skip remains the ffprobe-dependent PCM integration test; the PCM-to-AAC target-size matrix is independently covered.
 
 Direct FFmpeg 7.1.5 checks also completed two-pass HEVC with VBV/HRD in both passes and confirmed HRD signaling in the final bitstream. GUI was not launched interactively.
+
+## H.264 / HEVC DPB and remaining encoder-side level checks (2026-12-21)
+
+### x264 findings
+
+- x264's `x264_validate_levels()` checks frame macroblock size, DPB size, VBV bitrate, VBV buffer, motion-vector range, interlacing and macroblock rate. The function reports violations as warnings; its source still marks other level limits as TODO.
+- The application's own early check covers H.264 frame size/dimension constraints and macroblock processing rate. The explicit-level VBV/HRD setup covers profile-scaled MaxBR/MaxCPB. x264 itself checks the final SPS DPB and other listed parameters at encoder initialization.
+- H.264 High profile uses the Table A-2 NAL bitrate/CPB factor 1.25; Baseline/Main use 1.0. The current helper mirrors this for the supported profiles, with Auto deliberately taking the conservative 1.0 envelope.
+
+### x265 findings
+
+- x265 `enforceLevel()` constrains VBV maxrate and CPB buffer, caps ABR average target, adjusts reference count to fit DPB, enforces the maximum `NumPocTotalCurr`, and raises CTU size to at least 32 for Level 5.0 and above.
+- The application now supplies VBV/HRD values explicitly for ABR and enables HRD signaling for explicit-level CRF; x265 retains responsibility for its own DPB/reference/CTU adjustments.
+
+### Controlled geometry / DPB checks (assistant Linux / FFmpeg 7.1.5)
+
+- H.264 1920×1080 at 30 fps, High profile, Level 4.1, slow preset: x264 signalled Level 4.1, emitted HRD, and `max_dec_frame_buffering = 4`, matching the Level 4.1 DPB limit for this frame size. No x264 level warnings were emitted.
+- H.264 1920×1456 at 25 fps, High profile, Level 5.0, slow preset: no x264 DPB/VBV/MB-rate level warnings; output DPB was 5 frames, below the Level 5.0 allowance for this picture size.
+- HEVC 1920×1456 at 25 fps, Main profile, Level 5.0, High tier with VBV/HRD: x265 completed without DPB/reference/CTU warnings; output SPS signalled five decoded-picture-buffer frames (`sps_max_dec_pic_buffering_minus1 = 4`).
+
+A real H.264 Level 4.1 / 1080p30 integration test has been added to the Windows suite. It inspects the final SPS for Level 4.1, HRD signaling and the four-frame DPB ceiling. Windows CI is pending.
+
+### Remaining caveat
+
+Neither encoder nor this application independently verifies every normative level constraint. x264 source explicitly leaves some checks TODO; motion-vector-count and minimum-compression-ratio constraints are not exhaustively validated here. The application must continue to describe explicit-level checks as practical encoder constraints and bitstream sanity checks, not a formal conformance certification.
+
+### References
+
+- x264 level validator: https://github.com/mstorsjo/x264/blob/master/encoder/set.c
+- x264 level descriptor and profile factors: https://www.ffmpeg.org/doxygen/trunk/h264__levels_8c.html
+- x265 level enforcement: https://github.com/videolan/x265/blob/master/source/encoder/level.cpp
