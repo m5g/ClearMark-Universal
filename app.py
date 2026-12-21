@@ -430,6 +430,10 @@ class App(tk.Tk):
         ttk.Label(f, text="What will happen", style="Head.TLabel").pack(anchor="w", pady=(14, 2))
         self.summary_lbl = ttk.Label(f, text="", wraplength=self.px(390), justify="left")
         self.summary_lbl.pack(anchor="w")
+        # Keep the displayed target bitrate in sync with edits to the destination
+        # container and custom size (both can change the audio budget).
+        self.out_var.trace_add("write", lambda *_: self._update_summary())
+        v["target_size_mb"].trace_add("write", lambda *_: self._update_summary())
 
         self.export_btn = ttk.Button(f, text="Export video", style="Primary.TButton", command=self.export)
         self.export_btn.pack(fill="x", pady=(16, 4))
@@ -1162,7 +1166,10 @@ class App(tk.Tk):
                         budget = calculate_target_video_bitrate(
                             self.info, size_mb, self.ex_vars["keep_audio"].get(),
                             output_path=self.out_var.get() or self.info.path)
-                        target = f"{size_mb:g} MB · video {budget.video_bitrate_kbps} kb/s"
+                        audio_label = (f"audio {budget.audio_bitrate_kbps} kb/s"
+                                       if budget.audio_bitrate_kbps else "no audio")
+                        target = (f"{size_mb:g} MB · video {budget.video_bitrate_kbps} kb/s · "
+                                  f"{audio_label}")
                         if budget.audio_bitrate_estimated:
                             target += " (audio bitrate estimated)"
                     else:
