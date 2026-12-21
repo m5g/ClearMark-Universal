@@ -364,6 +364,8 @@ class VideoWriter:
             raise ValueError("HEVC tier must be 'auto' or 'main'")
         if codec == "x264" and hevc_tier != "auto":
             raise ValueError("HEVC tier selection is only available with x265")
+        if codec == "x265" and hevc_tier == "main" and level == "auto":
+            raise ValueError("Select an explicit HEVC level to enforce Main tier")
         validate_encoder_level(codec, level, self.w, self.h, info.fps)
         if level != "auto" and rate_control == "CQP":
             raise ValueError(
