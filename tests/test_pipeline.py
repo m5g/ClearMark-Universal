@@ -1882,3 +1882,43 @@ def test_two_pass_cancellation_during_final_encode_preserves_destination(
     assert calls.count(("writer", 2)) == 1
     assert output.read_bytes() == b"previous output"
     assert not (tmp_path / "existing-during-encode.mp4.part.mp4").exists()
+
+
+def test_output_replace_failure_preserves_existing_destination_and_cleans_partial(
+        monkeypatch, tmp_path):
+    import vwstudio.pipeline as pipeline
+
+    info = VideoInfo("source.mp4", W, H, FPS, str(FPS), 1, 1 / FPS, None)
+    output = tmp_path / "existing-replace.mp4"
+    output.write_bytes(b"previous output")
+
+    class FakeProcessor:
+        def frames(self):
+            yield np.zeros((H, W, 3), np.uint8)
+
+    class FinishedProc:
+        def poll(self):
+            return 0
+
+    class FakeWriter:
+        def __init__(self, path, *args, **kwargs):
+            self.out_path = path
+            self.proc = FinishedProc()
+        def write(self, frame):
+            pass
+        def close(self):
+            with open(self.out_path, "wb") as stream:
+                stream.write(b"complete temporary encode")
+        def abort(self):
+            raise AssertionError("completed writer must not be aborted")
+
+    def fail_replace(_source, _destination):
+        raise PermissionError("synthetic destination lock")
+
+    monkeypatch.setattr(pipeline, "VideoWriter", FakeWriter)
+    monkeypatch.setattr(pipeline.os, "replace", fail_replace)
+    with pytest.raises(PermissionError, match="destination lock"):
+        export_video(info, str(output), FakeProcessor())
+
+    assert output.read_bytes() == b"previous output"
+    assert not (tmp_path / "existing-replace.mp4.part.mp4").exists()
