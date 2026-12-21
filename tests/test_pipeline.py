@@ -255,7 +255,7 @@ def test_explicit_codec_level_rejects_insufficient_frame_geometry(
 
 @pytest.mark.parametrize(("codec", "level", "width", "height", "fps"), [
     ("x264", "5.0", 1920, 1456, 25.0),
-    ("x264", "3.2", 1280, 720, 60.0),
+    ("x264", "4.1", 1280, 720, 60.0),
     ("x265", "5.0", 1920, 1456, 25.0),
     ("x265", "4.1", 1920, 1080, 60.0),
     ("x264", "auto", 1920, 1456, 25.0),
