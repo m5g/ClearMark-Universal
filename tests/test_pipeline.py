@@ -238,6 +238,35 @@ def test_video_writer_rejects_profile_incompatible_with_codec(monkeypatch, tmp_p
         VideoWriter(str(tmp_path / "out.mp4"), info, codec=codec, profile=profile, keep_audio=False)
 
 
+@pytest.mark.parametrize(("codec", "level", "width", "height", "fps"), [
+    ("x264", "4.1", 1920, 1456, 25.0),  # 10,920 macroblocks exceeds MaxFS 8,192
+    ("x264", "3.1", 1280, 720, 60.0),   # 216,000 MB/s exceeds MaxMBPS 108,000
+    ("x265", "4.1", 1920, 1456, 25.0),  # 2.80 Mpix exceeds MaxLumaPS 2.23 Mpix
+    ("x265", "4.0", 1920, 1080, 60.0), # 124.4 Mpix/s exceeds MaxLumaSr 66.8 Mpix/s
+])
+def test_explicit_codec_level_rejects_insufficient_frame_geometry(
+        codec, level, width, height, fps):
+    from vwstudio.media import validate_encoder_level
+
+    with pytest.raises(ValueError, match="too low"):
+        validate_encoder_level(codec, level, width, height, fps)
+
+
+@pytest.mark.parametrize(("codec", "level", "width", "height", "fps"), [
+    ("x264", "5.0", 1920, 1456, 25.0),
+    ("x264", "3.2", 1280, 720, 60.0),
+    ("x265", "5.0", 1920, 1456, 25.0),
+    ("x265", "4.1", 1920, 1080, 60.0),
+    ("x264", "auto", 1920, 1456, 25.0),
+    ("x265", "auto", 1920, 1456, 25.0),
+])
+def test_explicit_codec_level_accepts_sufficient_geometry(
+        codec, level, width, height, fps):
+    from vwstudio.media import validate_encoder_level
+
+    assert validate_encoder_level(codec, level, width, height, fps) is None
+
+
 def test_x264_cqp_export_command_includes_profile_and_level(monkeypatch, tmp_path):
     import io
     import vwstudio.media as media
