@@ -71,7 +71,8 @@ class App(tk.Tk):
         self._smart_lock = threading.Lock()
         self._smart_running = False
         self._smart_pending = None
-        self._worker_thread: threading.Thread | None = None
+        self._worker_threads: set[threading.Thread] = set()
+        self._worker_lock = threading.Lock()
         self._closing = False
         self._export_started = 0.0
         self._photo = None
@@ -666,8 +667,11 @@ class App(tk.Tk):
                 self.jobs.put(("cancelled",))
             except Exception as e:  # report to the UI thread
                 self.jobs.put(("error", e, traceback.format_exc()))
-        self._worker_thread = threading.Thread(target=worker, daemon=True)
-        self._worker_thread.start()
+        thread = threading.Thread(target=worker, daemon=True)
+        with self._worker_lock:
+            self._worker_threads = {t for t in self._worker_threads if t.is_alive()}
+            self._worker_threads.add(thread)
+        thread.start()
 
     def _poll_jobs(self):
         if self._closing:
@@ -1356,8 +1360,10 @@ class App(tk.Tk):
 
     def _close_when_idle(self):
         # Never destroy Tk while a worker can still be using its state or readers.
-        worker = self._worker_thread
-        if worker is not None and worker.is_alive():
+        with self._worker_lock:
+            self._worker_threads = {t for t in self._worker_threads if t.is_alive()}
+            workers_running = bool(self._worker_threads)
+        if workers_running:
             self.after(100, self._close_when_idle)
             return
         with self._smart_lock:
