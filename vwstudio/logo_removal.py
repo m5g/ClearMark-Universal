@@ -56,6 +56,27 @@ def _disk(radius: int) -> np.ndarray:
     return cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * radius + 1, 2 * radius + 1))
 
 
+def effective_mask(mask: np.ndarray, expand: int = 0, shrink: int = 0) -> np.ndarray:
+    """Derive a hard mask non-destructively from the original user mask."""
+    result = np.where(mask > 0, 255, 0).astype(np.uint8)
+    shrink, expand = max(0, int(shrink)), max(0, int(expand))
+    if shrink:
+        result = cv2.erode(result, _disk(shrink))
+    if expand and result.any():
+        result = cv2.dilate(result, _disk(expand))
+    return result
+
+
+def feather_alpha(mask: np.ndarray, feather: int = 0) -> np.ndarray:
+    """Soft alpha contained inside the hard removal mask."""
+    hard = (mask > 0).astype(np.uint8)
+    if not feather:
+        return hard.astype(np.float32)
+    distance = cv2.distanceTransform(hard, cv2.DIST_L2, 3)
+    x = np.clip(distance / max(1.0, float(feather)), 0.0, 1.0)
+    return (x * x * (3.0 - 2.0 * x)).astype(np.float32)
+
+
 def _fill_holes(bw: np.ndarray) -> np.ndarray:
     h, w = bw.shape
     padded = cv2.copyMakeBorder(bw, 1, 1, 1, 1, cv2.BORDER_CONSTANT, value=0)
@@ -198,15 +219,16 @@ def detect_logos(frames: list[np.ndarray], max_logos: int = 4) -> list[LogoRegio
 TRACK_RADIUS = 10   # px around a detected shape searched for parts that drift or twinkle
 
 
-def prepare_region(r: LogoRegion, width: int, height: int, expand: int, pad: int) -> dict:
-    """Masks for one region inside a padded box ("roi") around it, in roi coordinates."""
+def prepare_region(r: LogoRegion, width: int, height: int, expand: int, pad: int,
+                   shrink: int = 0) -> dict:
+    """Masks for one region inside a padded box ("roi") around it."""
     r = r.clamp(width, height)
     x0, y0 = max(0, r.x - pad), max(0, r.y - pad)
     x1, y1 = min(width, r.x + r.w + pad), min(height, r.y + r.h + pad)
     base = np.zeros((y1 - y0, x1 - x0), np.uint8)
     base[r.y - y0: r.y - y0 + r.h, r.x - x0: r.x - x0 + r.w] = 255 if r.mask is None else r.mask
     p = {"region": r, "box": (x0, y0, x1, y1), "base": base, "expand": expand,
-         "mask": cv2.dilate(base, _disk(expand)) if expand else base}
+         "shrink": shrink, "mask": effective_mask(base, expand, shrink)}
     if r.mask is not None and r.polarity and r.strength > 0:
         around = cv2.dilate(base, _disk(TRACK_RADIUS))
         p["track_hole"] = around
@@ -231,22 +253,26 @@ def frame_mask(roi: np.ndarray, p: dict) -> np.ndarray:
         return p["mask"]
     extra = _drop_specks(extra, rel=0.0, min_px=8)
     combined = cv2.bitwise_or(p["base"], cv2.dilate(extra, _disk(2)))
-    return cv2.dilate(combined, _disk(p["expand"])) if p["expand"] else combined
+    return effective_mask(combined, p["expand"], p.get("shrink", 0))
 
 
 class LogoRemover:
     """Per-frame removal (fast fill or blur). Masks are prepared once per frame size."""
 
-    def __init__(self, regions: list[LogoRegion], method: str = "inpaint", expand: int = 4):
+    def __init__(self, regions: list[LogoRegion], method: str = "inpaint", expand: int = 4,
+                 shrink: int = 0, feather: int = 0):
         self.regions = [r for r in regions if r.w > 1 and r.h > 1]
         self.method = "blur" if method == "blur" else "inpaint"
         self.expand = max(0, int(expand))
+        self.shrink = max(0, int(shrink))
+        self.feather = max(0, int(feather))
         self._prepared: list[dict] = []
         self._size = None
 
     def _prepare(self, width: int, height: int):
-        pad = self.expand + TRACK_RADIUS + 8
-        self._prepared = [prepare_region(r, width, height, self.expand, pad) for r in self.regions]
+        pad = self.expand + self.feather + TRACK_RADIUS + 8
+        self._prepared = [prepare_region(r, width, height, self.expand, pad, self.shrink)
+                          for r in self.regions]
         self._size = (width, height)
 
     def apply(self, frame: np.ndarray, t: float) -> np.ndarray:
@@ -277,8 +303,10 @@ class LogoRemover:
             # Use one blur pass over the union; the largest active region sets its radius.
             radius = max(max(p["region"].w, p["region"].h) for p in active_regions)
             filled = cv2.GaussianBlur(roi, (0, 0), max(4.0, 0.15 * radius))
-            soft = cv2.GaussianBlur(mask, (0, 0), 2.0).astype(np.float32)[..., None] / 255.0
-            frame[y:y + bh, x:x + bw] = (roi * (1 - soft) + filled * soft).astype(np.uint8)
         else:
-            frame[y:y + bh, x:x + bw] = cv2.inpaint(roi, mask, 5, cv2.INPAINT_TELEA)
+            filled = cv2.inpaint(roi, mask, 5, cv2.INPAINT_TELEA)
+        alpha = feather_alpha(mask, self.feather)[..., None]
+        frame[y:y + bh, x:x + bw] = np.clip(
+            roi.astype(np.float32) * (1.0 - alpha) + filled.astype(np.float32) * alpha,
+            0, 255).astype(np.uint8)
         return frame
