@@ -4,6 +4,7 @@ import queue
 import threading
 
 import app as app_module
+import pytest
 
 
 class FakeWorker:
@@ -20,6 +21,7 @@ def make_app():
     app._smart_lock = threading.Lock()
     app._smart_running = False
     app._smart_pending = None
+    app._smart_thread = None
     app._worker_threads = set()
     app._worker_lock = threading.Lock()
     app.reader = None
@@ -62,6 +64,7 @@ def test_close_waits_for_smart_preview_worker():
     scheduled = []
     destroyed = []
     app._smart_running = True
+    app._smart_thread = FakeWorker(alive=True)
     app.after = lambda delay, callback: scheduled.append(callback)
     app.destroy = lambda: destroyed.append(True)
 
@@ -70,6 +73,7 @@ def test_close_waits_for_smart_preview_worker():
     assert scheduled
     assert not destroyed
 
+    app._smart_thread.alive = False
     with app._smart_lock:
         app._smart_running = False
     scheduled.pop(0)()
@@ -179,3 +183,46 @@ def test_run_bg_restores_ui_when_thread_start_fails(monkeypatch):
     assert button_states[-1] == {"state": "disabled"}
     assert statuses[-1] == "Could not start background task: synthetic thread start failure"
     assert errors == [("Could not start task", "synthetic thread start failure")]
+
+
+
+def test_thumbnail_worker_does_not_mutate_gui_state(monkeypatch):
+    app = make_app()
+    app.info = object()
+    app.thumb_time = None
+    app.best_time = None
+    app._thumbnail_settings = lambda: "settings"
+    app.make_processor = lambda: "processor"
+    calls = []
+    monkeypatch.setattr(app_module, "best_frame_time",
+                        lambda info: calls.append(("best", info)) or 12.5)
+    monkeypatch.setattr(app_module, "render_thumbnail",
+                        lambda info, processor, t, settings:
+                        calls.append(("render", info, processor, t, settings)) or "image")
+
+    work = app._thumbnail_job()
+    result = work()
+
+    assert result == ("image", 12.5)
+    assert app.best_time is None
+    assert calls == [
+        ("best", app.info),
+        ("render", app.info, "processor", 12.5, "settings"),
+    ]
+
+
+def test_thumbnail_worker_uses_snapshotted_best_time(monkeypatch):
+    app = make_app()
+    app.info = object()
+    app.thumb_time = None
+    app.best_time = 8.0
+    app._thumbnail_settings = lambda: "settings"
+    app.make_processor = lambda: "processor"
+    monkeypatch.setattr(app_module, "best_frame_time",
+                        lambda _info: pytest.fail("best frame should be snapshotted"))
+    monkeypatch.setattr(app_module, "render_thumbnail",
+                        lambda _info, _processor, t, _settings: ("image", t))
+
+    result = app._thumbnail_job()()
+
+    assert result == (("image", 8.0), 8.0)
