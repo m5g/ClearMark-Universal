@@ -264,3 +264,10 @@ Official references:
 - https://github.com/microsoft/onnxruntime/issues/34644
 - https://onnxruntime.ai/docs/execution-providers/CUDA-ExecutionProvider.html
 - https://onnxruntime.ai/docs/install/
+
+
+### CPython 3.13 / Windows x64 wheel-tag check — 2026-12-23
+
+The owner ran pip index versions against Microsoft's CUDA 13 feed with explicit --python-version 3.13 --implementation cp --abi cp313 --platform win_amd64 --only-binary=:all: filters. The index returned onnxruntime-ep-cuda13==0.4.0 (plus older versions). This indicates pip found a binary candidate compatible with the requested CPython 3.13 / Windows x64 target tags; it does not establish successful installation or native runtime compatibility. Plugin DLL loading, registration, CUDA device enumeration, and actual LaMa inference remain unverified. No installation/download/environment change has been authorized or performed.
+
+**Immediate next step:** inspect the candidate package metadata and runtime DLL requirements read-only. Keep the CPU environment unchanged until explicit approval.
