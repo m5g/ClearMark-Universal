@@ -977,3 +977,8 @@ Changes on `feature/mask-preview-multimask`:
 This is a lifecycle hardening change, not proof that an OS process can always be terminated after the operating system refuses the kill request. The abort path still makes the reap attempt and closes owned resources; a failed process-control operation is surfaced to the caller.
 
 Validation status: code and tests have been committed to the private working branch. The final Windows x64 / Python 3.12 verification run is triggered by the latest documentation commit after all code and tests were committed. The previous verified gate remains **126 passed, 1 skipped** (run 50891432987). GUI interaction and representative long-form footage validation remain outstanding.
+
+
+## 2026-12-22 — OpenCV reader lifecycle follow-up
+
+A focused resource-ownership audit found three cleanup gaps: `probe()` did not release its capture on early failure, `FrameReader` did not reject an unopened source at construction, and `sample_frames()` did not guarantee cleanup when a sample read raised. These paths now release captures deterministically; `FrameReader.close()` is idempotent. Regression tests cover open failure, first-frame decode failure, and exceptional sampling cleanup. Details: `docs/archive/2026-12-22-OPENCV-READER-LIFECYCLE-AUDIT.md`. Windows x64 / Python 3.12 CI verification is pending.
