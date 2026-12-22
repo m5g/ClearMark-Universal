@@ -2126,3 +2126,76 @@ def test_video_writer_abort_wait_failure_still_closes_log_and_removes_partial(tm
     assert writer.proc.killed
     assert log.closed
     assert not output.exists()
+
+
+def test_probe_releases_capture_when_open_or_decode_fails(monkeypatch, tmp_path):
+    import vwstudio.media as media
+
+    class FakeCapture:
+        def __init__(self, opened, readable):
+            self.opened = opened
+            self.readable = readable
+            self.released = False
+
+        def isOpened(self):
+            return self.opened
+
+        def read(self):
+            return (self.readable, np.zeros((H, W, 3), np.uint8) if self.readable else None)
+
+        def release(self):
+            self.released = True
+
+    for opened, readable, message in (
+        (False, False, "Could not open video"),
+        (True, False, "Could not read frames"),
+    ):
+        capture = FakeCapture(opened, readable)
+        monkeypatch.setattr(media.cv2, "VideoCapture", lambda _path, cap=capture: cap)
+        with pytest.raises(ValueError, match=message):
+            media.probe(str(tmp_path / "broken.mp4"))
+        assert capture.released
+
+
+def test_frame_reader_releases_capture_when_open_fails(monkeypatch, tmp_path):
+    import vwstudio.media as media
+
+    class FakeCapture:
+        released = False
+
+        def isOpened(self):
+            return False
+
+        def release(self):
+            self.released = True
+
+    capture = FakeCapture()
+    monkeypatch.setattr(media.cv2, "VideoCapture", lambda _path: capture)
+    info = VideoInfo(str(tmp_path / "missing.mp4"), W, H, FPS, str(FPS), N, N / FPS, None)
+
+    with pytest.raises(ValueError, match="Could not open video"):
+        media.FrameReader(info)
+    assert capture.released
+
+
+def test_sample_frames_closes_reader_when_frame_read_raises(monkeypatch, tmp_path):
+    import vwstudio.media as media
+
+    state = {"closed": False}
+
+    class FakeReader:
+        def __init__(self, _info):
+            pass
+
+        def frame_at(self, _time):
+            raise RuntimeError("synthetic decoder failure")
+
+        def close(self):
+            state["closed"] = True
+
+    monkeypatch.setattr(media, "FrameReader", FakeReader)
+    info = VideoInfo(str(tmp_path / "source.mp4"), W, H, FPS, str(FPS), N, N / FPS, None)
+
+    with pytest.raises(RuntimeError, match="synthetic decoder failure"):
+        media.sample_frames(info, count=6)
+    assert state["closed"]
