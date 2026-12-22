@@ -1,0 +1,167 @@
+# ClearMark Universal — Project Brief & Execution Plan
+
+**Last consolidated:** 2026-12-23  
+**Repository:** `m5g/ClearMark-Universal-Work`  
+**Working branch:** `feature/mask-preview-multimask`
+
+> This is the concise project hand-off document: what the product is, what has been implemented, what has actually been validated, what remains, and the proposed execution order. It supplements (does not replace) the detailed `DEVELOPMENT_NOTES_AND_ROADMAP.md` and dated archive notes.
+
+## 1. Product in one paragraph
+
+ClearMark Universal is a local, privacy-friendly video logo/watermark removal application. The user supplies one or more masks (including full-frame PNG/RGBA masks); ClearMark reconstructs the obscured picture using a combination of safe temporal background recovery and AI inpainting. The product is judged by the visual result: no semi-transparent logo remnants, halos, seams, copied moving objects, or temporal flicker. It must preserve audio unless the user explicitly chooses otherwise and support practical long-form Full-HD work.
+
+This is not a general video editor, a general motion-analysis suite, or a blur tool. Motion analysis exists only to decide whether pixels from another frame are safe to reuse.
+
+## 2. Fixed product decisions
+
+- **Input scope:** intended logo-removal source footage is Full HD maximum (1920×1080). 4K/8K optimization is out of scope. This is not yet a rule to reject or silently downscale larger files.
+- **Local-first:** inference and processing should run locally; no paid cloud/API dependency is required.
+- **Mask convention:** white = remove, black = preserve; RGBA alpha is respected. Imported full-frame PNG dimensions must match the video exactly.
+- **Multi-Mask:** independent masks and time intervals; overlaps are handled once; active masks must never contaminate temporal source pixels.
+- **Boundary controls:** Grow/Expand, Shrink/Contract, and Feather are separate, non-destructive controls. The original mask is preserved. Feather is not a substitute for expanding over semi-transparent logo fringes. No full brush/vector contour editor is required: the user supplies the mask boundary.
+- **Reconstruction:** temporal recovery is conservative. Reject uncertain sources rather than copy a moving object or another logo into the fill. AI inpainting is the fallback for unavailable pixels.
+- **GPU:** CUDA and DirectML are desired; CPU fallback is mandatory. Report the provider actually active in the inference session, not merely installed/available providers.
+- **Export:** H.264/x264 and HEVC/x265, CQP/ABR, encoder parameters, audio preservation, and target total file size. Target-size presets: DVD5 4480 MB, DVD9 8150 MB, BDR25 23800 MB, plus custom size. Target-size mode uses two-pass ABR and budgets for audio/container overhead; exact byte size is not guaranteed.
+- **Development discipline:** work only on this private repository and branch. Keep public `m5g/ClearMark-Universal` and `main` untouched. Do not edit the user's local working copy. GitHub Actions only at meaningful milestones; Windows x64 / Python 3.12 is the compatibility gate.
+
+## 3. What is already implemented
+
+### Masks and preview
+- PNG mask import (grayscale/RGB/RGBA), exact canvas-size validation, white-remove/black-preserve semantics, alpha support.
+- Multiple independent masks with time intervals and overlap handling.
+- ORIGINAL / MASK OVERLAY / RESULT preview modes; only active masks are shown.
+- Non-destructive Grow/Expand, Shrink/Contract, and Feather controls have been implemented in Fast and Smart paths.
+- The effective hard mask is used for inpainting coverage and temporal source exclusion; feathering blends only inside that hard mask.
+- GUI controls currently expose Grow 0–15 px, Shrink 0–15 px, Feather 0–20 px. Original mask data is retained; settings are persisted.
+
+### Reconstruction and temporal safety
+- LaMa ONNX is the existing neural image-inpainting baseline.
+- SmartRemover combines temporal background recovery with inpainting; it is not itself a fully generative video model.
+- Active masks, each track's own logo, scene-cut mismatches, invalid generated-cache pixels, blocked interpolation edges, and suspicious moving-object residuals are guarded against as temporal sources.
+- Preview uses the configured export lookahead window. This fixes that specific mismatch but does not prove complete preview/export parity.
+- Smart Preview worker, stale-result handling, bounded cache, reader synchronization, and shutdown paths have received focused robustness work.
+- Full-HD memory review reduced retained grayscale ROI history to the newest frame while preserving adjacent motion transforms. This is a source-level optimization, not a measured peak-RAM benchmark.
+
+### Export
+- x264/H.264 and x265/HEVC settings, CQP/ABR, QP/bitrate, profile, level, preset, audio handling.
+- Target total file size: custom/DVD5/DVD9/BDR25, bitrate budget includes expected output audio and overhead, two-pass ABR.
+- Output-container validation, codec/profile/level checks, temporary output, cancellation/cleanup, destination preservation on failure, and audio-copy/transcode budgeting.
+- Real FFmpeg smoke/integration tests have exercised x264/x265 two-pass and target-size exports with audio cases.
+
+## 4. What has actually been validated
+
+### Confirmed Windows CI
+The latest relevant Windows x64 / Python 3.12 CI run was on commit `c74eba645ae6aa919dc0c85c77d19ed5a56a661c` (Run 51167381664):
+- compileall: passed;
+- CLI smoke: passed;
+- pytest: **183 passed, 1 skipped**;
+- real FFmpeg x264/x265 two-pass and target-size integration cases: passed;
+- mask Grow/Shrink/Feather regression tests: passed.
+- The skipped test was an FFmpeg/PCM integration case unavailable in that runner environment.
+
+This validates that commit, not later documentation-only commits. The result is not a real-footage quality benchmark.
+
+### Important limitations of current evidence
+- No completed interactive GUI validation/stress test.
+- No representative real broadcast-video acceptance test proving perceptual removal quality.
+- No measured peak RAM benchmark on a long Full-HD video.
+- No actual LaMa CUDA/DirectML inference benchmark using real model weights; provider-selection tests are mocked.
+- No proven full Preview/Export pixel parity.
+- Synthetic moving-object/source-safety tests are useful regression tests, not guaranteed detection rates on broadcast footage.
+
+## 5. Existing AI model and free alternatives
+
+The project already has a working LaMa ONNX baseline (`lama_fp32.onnx`, approximately 198 MiB, 512×512 inference). The owner previously tested the original local AI workflow and liked its basic inpainting result. **Do not restart model selection or re-prove basic AI inpainting.** The purpose of alternatives research is to find a stronger optional engine, especially one that improves video temporal consistency, while retaining LaMa as a lightweight baseline/fallback.
+
+“Free” here means publicly available code/weights for local use; it does not automatically mean unrestricted commercial redistribution. Before bundling or distributing any model, verify the exact code license, checkpoint/weight license, training-data terms where relevant, and any attribution/non-commercial restrictions separately.
+
+### Candidate shortlist
+
+| Candidate | Type / why consider it | Cost and constraints | Priority |
+|---|---|---|---|
+| **ProPainter** | Video inpainting; uses neighbouring frames and temporal propagation, making it the strongest first research candidate for video consistency. | Public code and pretrained weights. Upstream repository states a non-commercial license (NTU S-Lab License 1.0); not safe to treat as unrestricted commercial use. CUDA/PyTorch-oriented, several model weights, materially heavier than LaMa. Verify Windows setup and 12 GB VRAM empirically. | **1 — prototype first**, subject to license suitability |
+| **MAT** | Mask-Aware Transformer image inpainting; useful quality comparison against LaMa on difficult large holes/textures. | Public implementation/checkpoints; upstream materials describe older PyTorch/CUDA environment and 512×512 checkpoints. Confirm exact license for code and each checkpoint before redistribution. Image model, not video-temporal by itself. | **2 — image-model benchmark** |
+| **PowerPaint** | Text/condition-guided image inpainting and object removal; could be useful where generic fill is insufficient. | Public code is presented under MIT; checkpoint/weight terms must be checked separately. Diffusion pipeline is heavier than LaMa and frame-by-frame use risks flicker. | **3 — optional experiment** |
+| **IOPaint model collection** | A useful catalogue/integration reference for LaMa, MAT, ZITS, FcF, MIGAN, LDM and diffusion inpainting models. Helps discover comparable backends. | IOPaint repository is archived/read-only. It is an application/model hub, not one single model. Audit each upstream model and weight license independently; do not make ClearMark depend on an archived GUI project. | Research reference |
+| **Inpaint Anything** | Pipeline combining segmentation (SAM) with LaMa and/or Stable Diffusion; potentially useful for mask creation workflows. | More of a mask/segmentation-plus-inpainting workflow than a direct video-inpainting replacement. User-supplied masks are already a core ClearMark workflow, so this is not a priority. Check component licenses individually. | Low |
+| **Stable Diffusion inpainting / SDXL inpainting** | Generative image fill can create plausible content in difficult regions. | Heavy local inference and frame-by-frame output can vary temporally and flicker. Model licenses and use restrictions vary by checkpoint. Not a default video solution. | Low / controlled tests only |
+
+Useful upstream references:
+- ProPainter: https://github.com/sczhou/ProPainter
+- MAT: https://github.com/fenglinglwb/MAT
+- PowerPaint: https://github.com/open-mmlab/PowerPaint
+- IOPaint: https://github.com/Sanster/IOPaint
+- Inpaint Anything: https://github.com/geekyutao/Inpaint-Anything
+
+### Model strategy
+
+Do not replace LaMa prematurely. Keep a model-agnostic inpainting interface and treat engines as interchangeable backends:
+1. LaMa remains the lightweight baseline and fallback.
+2. ProPainter is the first video-native candidate to investigate, because temporal consistency is the central quality problem. Its non-commercial license is a product/legal gate, not a footnote.
+3. MAT is the first alternative image model for controlled still-frame quality comparisons.
+4. PowerPaint is an optional generative experiment after the simpler comparisons.
+5. Never infer that a model is suitable for long video merely because one still frame looks good. Check flicker, temporal stability, edges, moving objects, speed, VRAM/RAM, and recovery from scene cuts.
+
+No candidate is approved for bundling or production integration yet.
+
+## 6. What remains to be done
+
+### P0 — finish and validate the current product-facing work
+1. Inspect the current implementation of Grow/Shrink/Feather and effective-mask preview; verify that the UI overlay matches the exact mask used by both Fast and Smart processing.
+2. Run the latest Windows x64 / Python 3.12 CI only if code changed since the validated commit; do not trigger CI for this brief.
+3. Perform interactive GUI checks: import PNG/RGBA masks, add multiple masks, change time intervals, overlap masks, scrub preview, change Grow/Shrink/Feather, save/reopen settings.
+4. Use short representative Full-HD clips with semi-transparent logos and high-contrast boundaries. Compare no-removal, current LaMa/Fast, and Smart results. Inspect residual logo fringes, halos, seams, copied objects, and flicker.
+5. Establish a repeatable visual acceptance set and retain source clips/masks/results with documented settings (respecting rights/privacy).
+
+### P1 — make GPU acceleration real and observable
+1. Surface the **actual active ONNX Runtime provider** after the LaMa session loads (CUDA / DirectML / CPU), not only provider availability.
+2. Verify CUDA and DirectML session initialization with real weights on supported Windows hardware; preserve automatic fallback to CPU.
+3. Benchmark warm-up, per-inference latency, end-to-end video speed, VRAM and system RAM, and output quality/equivalence.
+4. Compare CPU vs CUDA on the RTX 3060 12 GB when available. Do not claim acceleration until measured.
+
+### P2 — model comparison and prototype
+1. Check code and checkpoint licenses independently for ProPainter, MAT, and PowerPaint; document whether each is compatible with intended distribution.
+2. Record weight sizes, Python/PyTorch/CUDA requirements, Windows compatibility, expected VRAM, and setup complexity from current upstream instructions.
+3. Build a small fixed benchmark set: static background, textured scene, semi-transparent logo, camera motion, moving object crossing the mask, scene cut, and changing illumination.
+4. Compare LaMa against MAT on identical still frames and masks.
+5. Prototype ProPainter on short clips first, measuring temporal consistency and resource use. If license restrictions are incompatible with product goals, keep it research-only and investigate permissively licensed video-inpainting alternatives.
+6. Evaluate PowerPaint only if it provides a measurable improvement over LaMa/MAT without unacceptable flicker or resource cost.
+7. Do not bundle weights or make a model a default until legal, technical, and quality gates pass.
+
+### P3 — export and long-form reliability
+1. Validate export controls interactively on Windows, including codec/rate-control/profile/level/audio combinations.
+2. Measure actual target-size deviation for DVD5/DVD9/BDR25/custom across representative durations and codecs.
+3. Test cancellation, destination preservation, audio sync, and long Full-HD exports.
+4. Measure peak RAM/VRAM and throughput on a long Full-HD sample; current source-level memory work is not a benchmark.
+5. Investigate Preview/Export parity with deterministic clips and identical processing windows/state.
+
+## 7. Recommended sequence (avoid infrastructure drift)
+
+1. **Visual acceptance first:** verify effective-mask preview and Grow/Shrink/Feather on real short Full-HD footage; tune boundaries against semi-transparent logo edges.
+2. **GPU visibility and benchmark:** expose actual active provider, then run real LaMa inference on CPU and GPU.
+3. **Model comparison:** MAT still-image comparison, then ProPainter short-video prototype and license gate.
+4. **End-to-end product test:** process a representative Full-HD clip; review quality, flicker, audio, output size, runtime, and memory.
+5. **Only then** decide which alternative model merits integration.
+
+Avoid another broad infrastructure audit unless a concrete defect blocks one of these product-facing steps. Do not add a large model solely because it is newer or more generative.
+
+## 8. Acceptance criteria for a model/backend
+
+A candidate is only successful if it:
+- runs locally on supported Windows hardware with documented setup;
+- has a license compatible with the intended use, including checkpoint terms;
+- provides repeatable improvement over LaMa on the same masks and footage;
+- does not introduce obvious halos, residual logo edges, copied objects, or temporal flicker;
+- has measured speed, warm-up, VRAM and RAM figures;
+- supports reliable CPU fallback where technically feasible, or is clearly marked as GPU-required;
+- can be integrated behind the same model interface without destabilizing mask, preview, export, or audio workflows.
+
+## 9. Current hand-off
+
+**Implemented:** multi-mask/PNG workflow, export controls and target-size budgeting, temporal-source safeguards, preview/lifecycle robustness, Full-HD grayscale-history memory optimization, Grow/Shrink/Feather in Fast and Smart paths.
+
+**Validated:** Windows x64 / Python 3.12 on commit `c74eba64`: 183 passed, 1 skipped; real FFmpeg export integration cases passed.
+
+**Not yet proven:** real-footage perceptual quality, interactive GUI behaviour, real CUDA/DirectML acceleration, peak memory on long Full-HD exports, and full preview/export parity.
+
+**Next concrete task:** inspect and visually validate effective-mask preview plus Grow/Shrink/Feather on representative short Full-HD footage. Then expose and benchmark the actual LaMa execution provider. Model research should proceed with ProPainter (video), MAT (image comparison), and PowerPaint (optional) under explicit license and VRAM gates; LaMa remains the baseline.
