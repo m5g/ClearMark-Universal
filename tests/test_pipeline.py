@@ -2199,3 +2199,27 @@ def test_sample_frames_closes_reader_when_frame_read_raises(monkeypatch, tmp_pat
     with pytest.raises(RuntimeError, match="synthetic decoder failure"):
         media.sample_frames(info, count=6)
     assert state["closed"]
+
+
+def test_render_thumbnail_closes_reader_when_frame_read_raises(monkeypatch, tmp_path):
+    import vwstudio.pipeline as pipeline
+
+    state = {"closed": False}
+
+    class FakeReader:
+        def __init__(self, _info):
+            pass
+
+        def frame_at(self, _time):
+            raise RuntimeError("synthetic thumbnail decode failure")
+
+        def close(self):
+            state["closed"] = True
+
+    monkeypatch.setattr(pipeline, "FrameReader", FakeReader)
+    info = VideoInfo(str(tmp_path / "source.mp4"), W, H, FPS, str(FPS), N, N / FPS, None)
+    processor = Processor(info, [], "inpaint", 2, None, inpainter=TeleaInpainter())
+
+    with pytest.raises(RuntimeError, match="synthetic thumbnail decode failure"):
+        pipeline.render_thumbnail(info, processor, 0.5, ThumbnailSettings())
+    assert state["closed"]
