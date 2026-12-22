@@ -119,3 +119,26 @@ def test_load_session_rejects_requested_provider_when_not_installed(monkeypatch)
     with pytest.raises(RuntimeError, match='Requested ONNX Runtime provider is not installed'):
         ai_fill.LamaInpainter._load_session('model.onnx', 'CUDAExecutionProvider')
     assert calls == []
+
+def test_compare_images_reports_identical_outputs_as_json_safe(monkeypatch):
+    import numpy as np
+    from vwstudio.benchmark_ai import compare_images
+
+    image = np.zeros((8, 8, 3), dtype=np.uint8)
+    result = compare_images(image, image.copy())
+    assert result['identical'] is True
+    assert result['psnr_db'] is None
+    assert result['mae'] == 0
+
+
+def test_compare_images_reports_numeric_difference():
+    import numpy as np
+    from vwstudio.benchmark_ai import compare_images
+
+    reference = np.zeros((8, 8, 3), dtype=np.uint8)
+    candidate = reference.copy()
+    candidate[0, 0] = 10
+    result = compare_images(reference, candidate)
+    assert result['identical'] is False
+    assert result['psnr_db'] is not None
+    assert result['max_absolute_difference'] == 10

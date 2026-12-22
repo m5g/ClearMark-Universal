@@ -28,13 +28,14 @@ def compare_images(reference: np.ndarray, candidate: np.ndarray) -> dict:
         raise ValueError(f'Image dimensions differ: {reference.shape} vs {candidate.shape}')
     diff = np.abs(reference.astype(np.int16) - candidate.astype(np.int16))
     mse = float(np.mean(diff.astype(np.float64) ** 2))
-    psnr = float('inf') if mse == 0 else 20.0 * math.log10(255.0 / math.sqrt(mse))
+    psnr = None if mse == 0 else 20.0 * math.log10(255.0 / math.sqrt(mse))
     return {
         'mae': float(np.mean(diff)),
         'p95_absolute_difference': float(np.percentile(diff, 95)),
         'max_absolute_difference': int(diff.max(initial=0)),
         'changed_channel_fraction': float(np.count_nonzero(diff) / diff.size),
         'psnr_db': psnr,
+        'identical': mse == 0,
     }
 
 
