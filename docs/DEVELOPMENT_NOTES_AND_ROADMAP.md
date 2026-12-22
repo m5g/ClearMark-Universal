@@ -1163,3 +1163,7 @@ A final review found that the MASK OVERLAY displayed the static effective mask (
 
 ### Status and limits
 This closes a source-level discrepancy; it does not prove pixel-perfect Smart Preview/Export parity or perceptual quality on real broadcast footage. The focused test and the full Windows x64 / Python 3.12 gate must pass before this change is treated as validated. Interactive GUI and real-footage visual acceptance remain outstanding.
+
+### Windows verification — dynamic mask overlay alignment
+
+Run `51173211165` on commit `0bd6c22b79599b148aa7f1f5156b9233b90cb8ad` passed on Windows x64 / Python 3.12: byte-compile passed, CLI smoke passed, and pytest reported **184 passed, 1 skipped** in 49.05 seconds. The new `test_build_frame_mask_unions_dynamic_masks_and_respects_time_ranges` passed. The one skip remains the ffprobe-dependent PCM integration test. This validates automated behavior only; interactive GUI and real-footage visual acceptance remain outstanding.

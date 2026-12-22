@@ -51,10 +51,10 @@ This is not a general video editor, a general motion-analysis suite, or a blur t
 ## 4. What has actually been validated
 
 ### Confirmed Windows CI
-The latest relevant Windows x64 / Python 3.12 CI run was on commit `c74eba645ae6aa919dc0c85c77d19ed5a56a661c` (Run 51167381664):
+The latest relevant Windows x64 / Python 3.12 CI run is Run `51173211165` on commit `0bd6c22b79599b148aa7f1f5156b9233b90cb8ad`:
 - compileall: passed;
 - CLI smoke: passed;
-- pytest: **183 passed, 1 skipped**;
+- pytest: **184 passed, 1 skipped**;
 - real FFmpeg x264/x265 two-pass and target-size integration cases: passed;
 - mask Grow/Shrink/Feather regression tests: passed.
 - The skipped test was an FFmpeg/PCM integration case unavailable in that runner environment.
@@ -107,7 +107,7 @@ No candidate is approved for bundling or production integration yet.
 ## 6. What remains to be done
 
 ### P0 — finish and validate the current product-facing work
-1. **Completed in code:** align MASK OVERLAY with frame-specific processing masks, including dynamic drift detection, time ranges, and overlap union. Verify with the focused regression test and then visually on real footage.
+1. **Automated verification complete:** MASK OVERLAY now uses frame-specific processing masks, including dynamic drift detection, time ranges, and overlap union. The focused regression and Windows CI pass; visual validation on real footage remains outstanding.
 2. Run the latest Windows x64 / Python 3.12 CI only if code changed since the validated commit; do not trigger CI for this brief.
 3. Perform interactive GUI checks: import PNG/RGBA masks, add multiple masks, change time intervals, overlap masks, scrub preview, change Grow/Shrink/Feather, save/reopen settings.
 4. Use short representative Full-HD clips with semi-transparent logos and high-contrast boundaries. Compare no-removal, current LaMa/Fast, and Smart results. Inspect residual logo fringes, halos, seams, copied objects, and flicker.
@@ -160,7 +160,7 @@ A candidate is only successful if it:
 
 **Implemented:** multi-mask/PNG workflow, export controls and target-size budgeting, temporal-source safeguards, preview/lifecycle robustness, Full-HD grayscale-history memory optimization, Grow/Shrink/Feather in Fast and Smart paths.
 
-**Validated:** Windows x64 / Python 3.12 on commit `c74eba64`: 183 passed, 1 skipped; real FFmpeg export integration cases passed.
+**Validated:** Windows x64 / Python 3.12 on commit `0bd6c22`: 184 passed, 1 skipped; real FFmpeg export integration cases passed, including the new dynamic-mask union/time-range regression.
 
 **Not yet proven:** real-footage perceptual quality, interactive GUI behaviour, real CUDA/DirectML acceleration, peak memory on long Full-HD exports, and full preview/export parity.
 
