@@ -26,23 +26,33 @@ def make_app():
     return app
 
 
-def test_close_waits_for_non_cancellable_worker_without_timeout():
+def test_close_waits_for_all_workers_without_a_fixed_timeout():
     app = make_app()
-    worker = FakeWorker(alive=True)
+    first = FakeWorker(alive=True)
+    second = FakeWorker(alive=True)
     scheduled = []
     destroyed = []
-    app._worker_threads = {worker}
-    app._worker_lock = threading.Lock()
+    app._worker_threads = {first, second}
     app.after = lambda delay, callback: scheduled.append((delay, callback))
     app.destroy = lambda: destroyed.append(True)
 
     app._close_when_idle()
 
-    assert scheduled and scheduled[0][0] == 100
+    # More than the old 60 × 100 ms timeout must not destroy the window.
+    for _ in range(61):
+        assert scheduled
+        _, callback = scheduled.pop(0)
+        callback()
+        assert not destroyed
+
+    first.alive = False
+    _, callback = scheduled.pop(0)
+    callback()
     assert not destroyed
 
-    worker.alive = False
-    scheduled.pop(0)[1]()
+    second.alive = False
+    _, callback = scheduled.pop(0)
+    callback()
 
     assert destroyed == [True]
 
