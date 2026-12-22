@@ -21,12 +21,16 @@ class Processor:
     """Everything that happens to a frame, in order: remove logos, then add your watermark."""
 
     def __init__(self, info: VideoInfo, regions: list[LogoRegion] | None = None, method: str = "smart",
-                 expand: int = 4, watermark: WatermarkSettings | None = None, inpainter=None):
+                 expand: int = 4, watermark: WatermarkSettings | None = None, inpainter=None,
+                 shrink: int = 0, feather: int = 0):
         self.info = info
         self.regions = list(regions or [])
         self.expand = expand
+        self.shrink = max(0, int(shrink))
+        self.feather = max(0, int(feather))
         self.smart = bool(self.regions) and method == "smart"
-        self.remover = LogoRemover(self.regions, method, expand) if self.regions and not self.smart else None
+        self.remover = (LogoRemover(self.regions, method, expand, self.shrink, self.feather)
+                        if self.regions and not self.smart else None)
         self._inpainter = inpainter
         self.watermark = (WatermarkRenderer(watermark, info.width, info.height)
                           if watermark is not None and watermark.enabled else None)
@@ -47,7 +51,8 @@ class Processor:
         if self.smart:
             idx = int(round(t * self.info.fps))
             cleaned = clean_frame_at(self.info.path, self.regions, self.expand, idx, self.info.fps,
-                                     self.info.frame_count, self.inpainter, window=LOOKAHEAD)
+                                     self.info.frame_count, self.inpainter, window=LOOKAHEAD,
+                                     shrink=self.shrink, feather=self.feather)
             if cleaned is not None:
                 frame = cleaned
         elif self.remover:
@@ -64,7 +69,7 @@ class Processor:
                 raise RuntimeError(f"Could not open source video for export: {self.info.path}")
             if self.smart:
                 smart = SmartRemover(self.regions, self.expand, self.info.width, self.info.height,
-                                     self.info.fps, self.inpainter)
+                                     self.info.fps, self.inpainter, self.shrink, self.feather)
                 ahead = cv2.VideoCapture(self.info.path)   # second reader running ahead for lookahead
                 if not ahead.isOpened():
                     raise RuntimeError(f"Could not open lookahead reader for export: {self.info.path}")
