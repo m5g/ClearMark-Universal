@@ -93,8 +93,9 @@ def test_smart_preview_uses_export_lookahead_window(monkeypatch, tmp_path):
     region = LogoRegion(20, 20, 30, 30)
     calls = []
 
-    def fake_clean_frame_at(path, regions, expand, idx, fps, frame_count, inpainter, window):
-        calls.append(window)
+    def fake_clean_frame_at(path, regions, expand, idx, fps, frame_count, inpainter, window,
+                            shrink=0, feather=0):
+        calls.append((window, shrink, feather))
         return np.full((H, W, 3), 123, np.uint8)
 
     monkeypatch.setattr(pipeline, "clean_frame_at", fake_clean_frame_at)
@@ -758,7 +759,7 @@ def test_old_export_quality_setting_migrates_to_cqp(tmp_path):
     assert settings.export.rate_control == "CQP"
     assert settings.export.preset == "slow"
     assert settings.export.hevc_tier == "auto"
-    assert settings.version == 5
+    assert settings.version == 6
 
 
 def test_smart_remover_cleans_overlapping_mask_pixels_only_once():
@@ -2359,3 +2360,85 @@ def test_lama_inpainter_only_replaces_pixels_inside_original_mask():
     assert np.array_equal(result[mask == 0], image[mask == 0])
     assert np.all(result[mask > 0] > image[mask > 0])
     assert np.array_equal(image, np.full_like(image, 40))  # input is not mutated
+
+def test_effective_mask_grow_and_shrink_are_non_destructive_and_reversible():
+    from vwstudio.logo_removal import effective_mask
+
+    original = np.zeros((41, 41), np.uint8)
+    original[15:26, 15:26] = 255
+    snapshot = original.copy()
+
+    grown = effective_mask(original, expand=3, shrink=0)
+    contracted = effective_mask(original, expand=0, shrink=2)
+    restored = effective_mask(original, expand=0, shrink=0)
+
+    assert np.count_nonzero(grown) > np.count_nonzero(original)
+    assert np.count_nonzero(contracted) < np.count_nonzero(original)
+    assert np.array_equal(restored, original)
+    assert np.array_equal(original, snapshot)
+
+
+def test_effective_mask_contracts_then_expands_from_original():
+    from vwstudio.logo_removal import effective_mask
+
+    original = np.zeros((51, 51), np.uint8)
+    original[10:41, 10:41] = 255
+    both = effective_mask(original, expand=3, shrink=2)
+    expected = cv2.dilate(cv2.erode(original, cv2.getStructuringElement(
+        cv2.MORPH_ELLIPSE, (5, 5))), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7)))
+    assert np.array_equal(both, expected)
+
+
+def test_feather_alpha_is_soft_inside_hard_mask_and_zero_outside():
+    from vwstudio.logo_removal import feather_alpha
+
+    mask = np.zeros((41, 41), np.uint8)
+    mask[10:31, 10:31] = 255
+    alpha = feather_alpha(mask, 5)
+
+    assert np.all(alpha[mask == 0] == 0)
+    assert 0 < alpha[20, 10] < 1
+    assert alpha[20, 20] == 1
+    assert np.all((alpha >= 0) & (alpha <= 1))
+
+
+def test_logo_remover_feather_blends_edge_but_preserves_outside(monkeypatch):
+    from vwstudio.logo_removal import LogoRemover
+
+    def fake_inpaint(image, mask, radius, method):
+        out = image.copy()
+        out[mask > 0] = 200
+        return out
+
+    monkeypatch.setattr(cv2, "inpaint", fake_inpaint)
+    region = LogoRegion(40, 40, 30, 30)
+    source = np.full((H, W, 3), 80, np.uint8)
+    result = LogoRemover([region], method="inpaint", expand=0, feather=6).apply(source.copy(), 0)
+
+    assert np.all(result[40:70, 40:70][0] < 200)
+    assert np.all(result[54:56, 54:56] == 200)
+    assert np.array_equal(result[:35], source[:35])
+    assert np.array_equal(result[75:], source[75:])
+
+
+def test_smart_track_feather_blends_inside_mask_without_changing_outside():
+    from vwstudio.smart_fill import _Track
+
+    class MarkerInpainter:
+        def inpaint(self, image, mask):
+            out = image.copy()
+            out[mask > 0] = 200
+            return out
+
+    region = LogoRegion(40, 40, 30, 30)
+    track = _Track(region, W, H, expand=0, feather=6)
+    source = np.full((H, W, 3), 80, np.uint8)
+    track.push(0, source)
+    track.set_blocked(0, np.zeros((H, W), np.uint8))
+    result = track.clean(0, source.copy(), 0, MarkerInpainter())
+
+    assert np.all(result[40:70, 40:70][0] < 200)
+    assert np.all(result[54:56, 54:56] == 200)
+    assert np.array_equal(result[:35], source[:35])
+    assert np.array_equal(result[75:], source[75:])
+
