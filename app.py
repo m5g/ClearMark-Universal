@@ -1354,8 +1354,12 @@ class App(tk.Tk):
         with self._smart_lock:
             self._smart_pending = None
         self.save_all_settings()
+        with self._smart_lock:
+            smart_running = self._smart_running
         if self.busy:
             self.set_status("Waiting for background task to stop...")
+        elif smart_running:
+            self.set_status("Waiting for preview processing to finish...")
         self._close_when_idle()
 
     def _close_when_idle(self):
@@ -1371,10 +1375,12 @@ class App(tk.Tk):
         if smart_running:
             self.after(100, self._close_when_idle)
             return
-        if self.reader:
-            self.reader.close()
-            self.reader = None
-        self.destroy()
+        reader, self.reader = self.reader, None
+        try:
+            if reader:
+                reader.close()
+        finally:
+            self.destroy()
 
 
 def main():
