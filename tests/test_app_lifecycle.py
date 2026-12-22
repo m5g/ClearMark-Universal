@@ -21,6 +21,7 @@ def make_app():
     app._smart_lock = threading.Lock()
     app._smart_running = False
     app._smart_pending = None
+    app._smart_active_key = None
     app._smart_thread = None
     app._worker_threads = set()
     app._worker_lock = threading.Lock()
