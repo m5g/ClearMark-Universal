@@ -17,7 +17,7 @@ try:
     import numpy as np
     from PIL import Image, ImageTk
 
-    from vwstudio.ai_fill import download_model, model_available
+    from vwstudio.ai_fill import available_execution_providers, download_model, model_available
     from vwstudio.logo_removal import METHODS, LogoRegion, detect_logos, refine_region
     from vwstudio.media import Cancelled, FrameReader, VideoInfo, find_ffmpeg, probe, sample_frames
     from vwstudio.pipeline import Processor, export_video, render_thumbnail
@@ -598,7 +598,11 @@ class App(tk.Tk):
 
     def _update_ai_status(self):
         if model_available():
-            self.ai_lbl.config(text="AI fill: installed", style="TLabel")
+            providers = available_execution_providers()
+            gpu = next((p for p in providers if p in ("CUDAExecutionProvider", "DmlExecutionProvider")), None)
+            label = {"CUDAExecutionProvider": "CUDA", "DmlExecutionProvider": "DirectML"}.get(gpu)
+            detail = f" · {label} available (automatic selection)" if label else " · CPU fallback"
+            self.ai_lbl.config(text="AI fill: installed" + detail, style="TLabel")
             self.ai_btn.pack_forget()
         else:
             self.ai_lbl.config(text="AI fill not installed (simpler fill used)", style="Hint.TLabel")
