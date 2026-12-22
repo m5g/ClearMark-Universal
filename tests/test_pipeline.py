@@ -2318,7 +2318,7 @@ def test_import_rgba_mask_applies_alpha_and_preserves_exact_shape(tmp_path):
     rgba[31:36, 41:47, :3] = 255
     rgba[31:33, 41:44, 3] = 255
     rgba[33:35, 44:47, 3] = 128
-    rgba[35, 46, 3] = 127
+    rgba[34, 46, 3] = 127
     path = str(tmp_path / "rgba-mask.png")
     assert cv2.imwrite(path, rgba)
 
@@ -2327,8 +2327,8 @@ def test_import_rgba_mask_applies_alpha_and_preserves_exact_shape(tmp_path):
     assert (region.x, region.y, region.w, region.h) == (41, 31, 6, 4)
     assert np.all(region.mask[0:2, 0:3] == 255)
     assert np.all(region.mask[2:4, 3:6] == 255)
-    assert np.all(region.mask[3, 5] == 255)
-    assert region.mask[3, 4] == 0
+    assert region.mask[3, 5] == 0  # alpha 127 is below the white-mask threshold
+    assert region.mask[3, 4] == 255
 
 
 def test_lama_inpainter_only_replaces_pixels_inside_original_mask():
