@@ -226,3 +226,45 @@ def test_thumbnail_worker_uses_snapshotted_best_time(monkeypatch):
     result = app._thumbnail_job()()
 
     assert result == (("image", 8.0), 8.0)
+
+
+
+def test_smart_preview_worker_publishes_result_without_touching_tk(monkeypatch):
+    app = make_app()
+    app.jobs = queue.Queue()
+
+    class Processor:
+        def process(self, frame, timestamp):
+            return (frame, timestamp)
+
+    app._request_smart_preview("key", Processor(), "frame", 3.5)
+    worker = app._smart_thread
+    assert worker is not None
+    worker.join(timeout=2)
+
+    assert not worker.is_alive()
+    assert app.jobs.get_nowait() == ("preview", "key", ("frame", 3.5))
+    assert not app._smart_running
+
+
+def test_smart_preview_thread_start_failure_resets_worker_state(monkeypatch):
+    app = make_app()
+    app.jobs = queue.Queue()
+
+    class StartFailureThread:
+        def __init__(self, target, daemon):
+            self.target = target
+
+        def start(self):
+            raise RuntimeError("synthetic preview thread start failure")
+
+    monkeypatch.setattr(app_module.threading, "Thread", StartFailureThread)
+
+    app._request_smart_preview("key", object(), "frame", 1.0)
+
+    assert not app._smart_running
+    assert app._smart_pending is None
+    assert app._smart_thread is None
+    assert app.jobs.get_nowait() == (
+        "status", "Could not start preview worker: synthetic preview thread start failure"
+    )
