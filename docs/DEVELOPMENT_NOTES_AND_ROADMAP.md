@@ -1263,3 +1263,23 @@ This is an approved product/distribution goal, not a claim that packaging is alr
 - cuDNN 9.18 DLLs are present under `C:\\Program Files\\NVIDIA\\CUDNN\\v9.18\\bin\\13.1\\x64`; cuDNN 9.10 is also present under its CUDA 12.9 directory.
 - CUDA/cuDNN presence does not mean ONNX Runtime currently has a CUDA provider. No packages, PATH entries, or local project files were changed during these checks. The owner has not authorized installation or environment modification; continue read-only until explicit approval.
 - Python 3.13 is the current local venv version, while the project's established Windows CI compatibility gate is Python 3.12. Frozen-build support and dependency compatibility must be verified rather than assumed.
+
+
+## 2026-12-23 — Owner CUDA Plugin EP environment check
+
+Read-only owner checks now confirm:
+- Project venv is Python 3.13.17 with CPU `onnxruntime==1.32.0`; providers are Azure and CPU only.
+- CUDA Toolkit 13.1.115 and cuDNN 9.18 for CUDA 13.1 are installed. cuDNN 9.10 for CUDA 12.9 is also present.
+- Toolkit DLL listing includes cuBLAS 13, CUDA runtime 13, and cuFFT DLLs named `cufft64_12.dll` / `cufftw64_12.dll`. ORT's current CUDA 13 loader source also expects cuFFT major-12 filenames; do not treat this as a mismatch by itself.
+- Microsoft's CUDA 13 package index exposes `onnxruntime-ep-cuda13==0.4.0`.
+
+Official ONNX Runtime issue #34644 documents this exact plugin workaround for CPU core `onnxruntime==1.32.0` after the PyPI GPU package release gap. Plugin EP 0.4.0 is matched to core 1.32.0. It uses explicit plugin registration/device enumeration, not merely the legacy built-in provider list.
+
+**Assessment:** CUDA Plugin EP 0.4.0 is the leading candidate for this machine, but Python 3.13 wheel support, DLL loading, actual RTX 3060 inference, and LaMa benchmark parity have not yet been verified.
+
+**Next:** continue read-only verification of the Windows x64 wheel's Python tags and runtime dependencies. Do not install or modify anything until the owner explicitly approves. After approval, verify plugin registration, real LaMa inference, actual provider use, CPU/CUDA output consistency, and measured speed using the existing benchmark harness.
+
+References:
+- https://github.com/microsoft/onnxruntime/issues/34644
+- https://onnxruntime.ai/docs/execution-providers/CUDA-ExecutionProvider.html
+- https://onnxruntime.ai/docs/install/
