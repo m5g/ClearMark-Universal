@@ -671,7 +671,17 @@ class App(tk.Tk):
         with self._worker_lock:
             self._worker_threads = {t for t in self._worker_threads if t.is_alive()}
             self._worker_threads.add(thread)
-        thread.start()
+        try:
+            thread.start()
+        except Exception as e:
+            with self._worker_lock:
+                self._worker_threads.discard(thread)
+            self.busy = False
+            self.cancel_evt = None
+            self.config(cursor="")
+            self.cancel_btn.config(state="disabled")
+            self.set_status(f"Could not start background task: {e}")
+            messagebox.showerror("Could not start task", str(e), parent=self)
 
     def _poll_jobs(self):
         if self._closing:
