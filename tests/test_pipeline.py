@@ -1171,7 +1171,7 @@ def test_target_size_settings_round_trip_and_legacy_defaults(tmp_path):
     loaded = load_settings(str(path))
     assert loaded.export.target_size_mode == "DVD9"
     assert loaded.export.target_size_mb == 8150.0
-    assert loaded.version == 5
+    assert loaded.version == 6
     assert loaded.export.hevc_tier == "auto"
 
     legacy = tmp_path / "legacy.json"
@@ -2327,7 +2327,7 @@ def test_import_rgba_mask_applies_alpha_and_preserves_exact_shape(tmp_path):
 
     assert (region.x, region.y, region.w, region.h) == (41, 31, 6, 4)
     assert np.all(region.mask[0:2, 0:3] == 255)
-    assert np.all(region.mask[2:4, 3:6] == 255)
+    assert np.all(region.mask[2:4, 3:5] == 255)
     assert region.mask[3, 5] == 0  # alpha 127 is below the white-mask threshold
     assert region.mask[3, 4] == 255
 
