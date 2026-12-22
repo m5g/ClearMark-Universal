@@ -99,12 +99,12 @@ def test_smart_preview_uses_export_lookahead_window(monkeypatch, tmp_path):
         return np.full((H, W, 3), 123, np.uint8)
 
     monkeypatch.setattr(pipeline, "clean_frame_at", fake_clean_frame_at)
-    processor = Processor(info, [region], "smart", 0, inpainter=object())
+    processor = Processor(info, [region], "smart", 0, inpainter=object(), shrink=2, feather=5)
     source = np.full((H, W, 3), 80, np.uint8)
 
     result = processor.process(source, 1.0, with_watermark=False)
 
-    assert calls == [(pipeline.LOOKAHEAD, 0, 0)]
+    assert calls == [(pipeline.LOOKAHEAD, 2, 5)]
     assert np.all(result == 123)
 
 
@@ -2441,4 +2441,34 @@ def test_smart_track_feather_blends_inside_mask_without_changing_outside():
     assert np.all(result[54:56, 54:56] == 200)
     assert np.array_equal(result[:35], source[:35])
     assert np.array_equal(result[75:], source[75:])
+
+def test_mask_boundary_settings_round_trip(tmp_path):
+    from vwstudio.settings import AppSettings, load_settings, save_settings
+
+    settings = AppSettings(removal_expand=7, removal_shrink=2, removal_feather=5)
+    path = str(tmp_path / "settings.json")
+    save_settings(settings, path)
+    loaded = load_settings(path)
+
+    assert loaded.removal_expand == 7
+    assert loaded.removal_shrink == 2
+    assert loaded.removal_feather == 5
+    assert loaded.version == 6
+
+
+def test_smart_track_uses_same_effective_mask_geometry_as_fast_path():
+    from vwstudio.logo_removal import effective_mask
+    from vwstudio.smart_fill import _Track
+
+    original = np.zeros((30, 30), np.uint8)
+    original[5:25, 5:25] = 255
+    region = LogoRegion(40, 40, 30, 30, mask=original)
+    track = _Track(region, W, H, expand=3, shrink=2, feather=4)
+    x0, y0, x1, y1 = track.p["box"]
+    expected = np.zeros((y1 - y0, x1 - x0), np.uint8)
+    expected[40 - y0:70 - y0, 40 - x0:70 - x0] = original
+    expected = effective_mask(expected, expand=3, shrink=2)
+
+    assert np.array_equal(track.p["mask"], expected)
+    assert np.array_equal(track.holes[0], np.zeros_like(expected, dtype=bool)) is False if track.holes else True
 
