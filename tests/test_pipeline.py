@@ -2318,7 +2318,7 @@ def test_import_rgba_mask_applies_alpha_and_preserves_exact_shape(tmp_path):
     rgba[31:36, 41:47, :3] = 255
     rgba[31:33, 41:44, 3] = 255
     rgba[33:35, 44:47, 3] = 128
-    rgba[35, 36, 46:47, 3] = 127
+    rgba[35, 46, 3] = 127
     path = str(tmp_path / "rgba-mask.png")
     assert cv2.imwrite(path, rgba)
 
