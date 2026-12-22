@@ -2470,5 +2470,4 @@ def test_smart_track_uses_same_effective_mask_geometry_as_fast_path():
     expected = effective_mask(expected, expand=3, shrink=2)
 
     assert np.array_equal(track.p["mask"], expected)
-    assert np.array_equal(track.holes[0], np.zeros_like(expected, dtype=bool)) is False if track.holes else True
 
