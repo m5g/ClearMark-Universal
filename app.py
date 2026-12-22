@@ -78,6 +78,7 @@ class App(tk.Tk):
         self._export_started = 0.0
         self._photo = None
         self._seek_job = None
+        self._seek_generation = 0
         self._refresh_job = None
         self._view = (1.0, 0, 0)
         self._drag = None
@@ -775,12 +776,15 @@ class App(tk.Tk):
             return
         try:
             info = probe(path)
+            new_reader = FrameReader(info)
         except Exception as e:
             messagebox.showerror("Can't open video", str(e), parent=self)
             return
-        if self.reader:
-            self.reader.close()
-        self.info, self.reader = info, FrameReader(info)
+        self._invalidate_pending_seek()
+        old_reader, self.reader = self.reader, new_reader
+        if old_reader:
+            old_reader.close()
+        self.info = info
         self.regions, self.selected, self.samples = [], None, None
         self.thumb_time = self.best_time = None
         self.thumb_lbl.config(text="Using: best frame (picked automatically)")
@@ -807,17 +811,38 @@ class App(tk.Tk):
         else:
             self.set_status("Loaded. Drag a box around the logo, or click 'Auto-detect logos'.")
 
+    def _invalidate_pending_seek(self):
+        """Invalidate debounced slider callbacks before changing reader or seek position."""
+        self._seek_generation += 1
+        if self._seek_job is not None:
+            try:
+                self.after_cancel(self._seek_job)
+            except tk.TclError:
+                pass
+            self._seek_job = None
+
     def _on_slider(self, _value):
         if not self.info:
             return
         t = float(self.pos.get())
         self.time_lbl.config(text=f"{fmt_time(t)} / {fmt_time(self.info.duration)}")
-        if self._seek_job:
-            self.after_cancel(self._seek_job)
-        self._seek_job = self.after(40, lambda: self.seek(t, move_slider=False))
+        self._invalidate_pending_seek()
+        generation = self._seek_generation
+        self._seek_job = self.after(40, lambda: self._run_scheduled_seek(t, generation))
 
-    def seek(self, t: float, move_slider=True):
-        if not self.info:
+    def _run_scheduled_seek(self, t: float, generation: int):
+        # after_cancel cannot retract a callback that Tk has already begun dispatching.
+        if generation != self._seek_generation:
+            return
+        self._seek_job = None
+        self.seek(t, move_slider=False, _scheduled_generation=generation)
+
+    def seek(self, t: float, move_slider=True, _scheduled_generation=None):
+        if not self.info or self.reader is None:
+            return
+        if _scheduled_generation is None:
+            self._invalidate_pending_seek()
+        elif _scheduled_generation != self._seek_generation:
             return
         self._seek_job = None
         t = max(0.0, min(self.info.duration, t))
