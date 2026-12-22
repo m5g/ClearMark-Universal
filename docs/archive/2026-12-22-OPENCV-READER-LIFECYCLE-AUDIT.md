@@ -36,4 +36,4 @@ This audit covers these OpenCV capture ownership paths. It does not establish re
 
 ## Follow-up call-site check
 
-A complete call-site pass found that `render_thumbnail()` also owned a `FrameReader` but released it only after a successful frame read. It now closes the reader in `finally`. Added `test_render_thumbnail_closes_reader_when_frame_read_raises`. The first CI pass above validated the earlier three tests; this final call-site addition awaits the next Windows CI run.
+A complete call-site pass found that `render_thumbnail()` also owned a `FrameReader` but released it only after a successful frame read. It now closes the reader in `finally`. Added `test_render_thumbnail_closes_reader_when_frame_read_raises`. Windows x64 / Python 3.12 CI then passed on 2026-12-22 (Run 176, commit `1d075dac4da95f280cd5e244ab735e97e4389002`): byte-compile passed, CLI smoke test passed, and pytest reported **134 passed, 1 skipped in 34.99 seconds**. The thumbnail reader cleanup regression passed. The one skip remains the existing ffprobe-dependent PCM integration test.
