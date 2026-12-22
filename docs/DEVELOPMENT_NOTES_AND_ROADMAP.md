@@ -982,3 +982,6 @@ Validation status: code and tests have been committed to the private working bra
 ## 2026-12-22 — OpenCV reader lifecycle follow-up
 
 A focused resource-ownership audit found three cleanup gaps: `probe()` did not release its capture on early failure, `FrameReader` did not reject an unopened source at construction, and `sample_frames()` did not guarantee cleanup when a sample read raised. These paths now release captures deterministically; `FrameReader.close()` is idempotent. Regression tests cover open failure, first-frame decode failure, and exceptional sampling cleanup. Details: `docs/archive/2026-12-22-OPENCV-READER-LIFECYCLE-AUDIT.md`. Windows x64 / Python 3.12 CI passed (Run 170): **133 passed, 1 skipped in 48.14 seconds**; byte-compile and CLI smoke tests passed.
+
+
+Follow-up call-site check: `render_thumbnail()` now also guarantees `FrameReader` cleanup if frame retrieval raises. A dedicated regression test was added; final Windows CI verification is pending.
