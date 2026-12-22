@@ -271,3 +271,16 @@ Official references:
 The owner ran pip index versions against Microsoft's CUDA 13 feed with explicit --python-version 3.13 --implementation cp --abi cp313 --platform win_amd64 --only-binary=:all: filters. The index returned onnxruntime-ep-cuda13==0.4.0 (plus older versions). This indicates pip found a binary candidate compatible with the requested CPython 3.13 / Windows x64 target tags; it does not establish successful installation or native runtime compatibility. Plugin DLL loading, registration, CUDA device enumeration, and actual LaMa inference remain unverified. No installation/download/environment change has been authorized or performed.
 
 **Immediate next step:** inspect the candidate package metadata and runtime DLL requirements read-only. Keep the CPU environment unchanged until explicit approval.
+
+
+### CUDA Plugin EP runtime dependency / DLL-path analysis — 2026-12-23
+
+Read-only review of the official maintainer workaround and ORT CUDA DLL-loading documentation adds an important Windows detail:
+
+- Maintainer guidance says CUDA 13 runtime, cuBLAS, cuFFT, and cuDNN runtime packages are needed when no compatible CUDA 13 PyTorch installation supplies them. The owner already has CUDA Toolkit 13.1 and cuDNN 9.18 system DLLs; do not install duplicate NVIDIA Python packages before testing those existing DLLs.
+- The CUDA Toolkit bin directory is on PATH, but the cuDNN 9.18 directory (`C:\\Program Files\\NVIDIA\\CUDNN\\v9.18\\bin\\13.1\\x64`) is not. A default Windows DLL search may therefore fail to find cuDNN even though it is installed.
+- Official ORT docs show that `ort.preload_dlls` can load CUDA and cuDNN from separate directories in separate calls (`cuda=True, cudnn=False` for CUDA bin; then `cuda=False, cudnn=True` for cuDNN bin). This offers a process-local application solution without a global PATH edit. Confirm the installed CPU ORT 1.32.0 exposes and successfully executes this API during an approved test.
+- CUDA 13.1 + cuDNN 9.18 is in the expected CUDA 13 / cuDNN 9 family. The `cufft64_12.dll` name is expected for CUDA 13.
+- Important caveat: issue #34644's original report is Linux, although the maintainer supplies general Python workaround steps. Windows wheel-tag filtering is encouraging but does not prove Windows plugin DLL load or inference.
+
+**Current status:** promising candidate, no GPU acceleration proven. Next: inspect package metadata if possible without downloading; then, only after explicit approval, perform an isolated plugin registration/device-discovery test, real LaMa inference, and CPU-vs-CUDA comparison. No package install, download, PATH edit, or local project change has occurred.
