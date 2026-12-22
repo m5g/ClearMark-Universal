@@ -1,6 +1,7 @@
 """Video seek/preview synchronization regression tests."""
 
 import app as app_module
+import numpy as np
 import pytest
 
 
@@ -80,20 +81,22 @@ def test_smart_preview_for_other_frame_in_current_generation_is_cached_only():
     import pytest
 
     app = make_poll_app(version=5, current_key=(120, 5))
-    app.jobs.put(("preview", (90, 5), "same-video-other-frame"))
+    image = np.zeros((2, 2, 3), dtype=np.uint8)
+    app.jobs.put(("preview", (90, 5), image))
 
     app._poll_jobs()
 
-    assert app._smart_cache == {(90, 5): "same-video-other-frame"}
+    assert app._smart_cache[(90, 5)] is image
 
 
 
 def test_smart_preview_completion_is_cached_but_does_not_refresh_other_modes():
     app = make_poll_app(version=5, current_key=(120, 5))
     app.preview_mode = type("Mode", (), {"get": lambda self: "ORIGINAL"})()
-    app.jobs.put(("preview", (120, 5), "best-result"))
+    image = np.zeros((2, 2, 3), dtype=np.uint8)
+    app.jobs.put(("preview", (120, 5), image))
     app._poll_jobs()
-    assert app._smart_cache == {(120, 5): "best-result"}
+    assert app._smart_cache[(120, 5)] is image
 
 
 def test_smart_preview_completion_refreshes_only_result_mode():

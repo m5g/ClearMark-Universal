@@ -2253,3 +2253,39 @@ def test_frame_reader_rejects_reads_after_close(monkeypatch, tmp_path):
     assert capture.released
     with pytest.raises(RuntimeError, match="closed FrameReader"):
         reader.frame_at(0.0)
+
+
+def test_sample_frames_respects_memory_budget_for_8k_video(monkeypatch, tmp_path):
+    import vwstudio.media as media
+    requested = []
+    class FakeReader:
+        def __init__(self, _info): pass
+        def frame_at(self, _time): return None
+        def close(self): pass
+    monkeypatch.setattr(media, "FrameReader", FakeReader)
+    original_linspace = media.np.linspace
+    def capture_linspace(start, stop, num):
+        requested.append(num)
+        return original_linspace(start, stop, num)
+    monkeypatch.setattr(media.np, "linspace", capture_linspace)
+    info = VideoInfo(str(tmp_path / "8k.mp4"), 7680, 4320, FPS, str(FPS), N, N / FPS, None)
+    media.sample_frames(info, count=32, budget_mb=400)
+    assert requested == [4]
+
+
+def test_sample_frames_keeps_one_frame_when_single_frame_exceeds_budget(monkeypatch, tmp_path):
+    import vwstudio.media as media
+    requested = []
+    class FakeReader:
+        def __init__(self, _info): pass
+        def frame_at(self, _time): return None
+        def close(self): pass
+    monkeypatch.setattr(media, "FrameReader", FakeReader)
+    original_linspace = media.np.linspace
+    def capture_linspace(start, stop, num):
+        requested.append(num)
+        return original_linspace(start, stop, num)
+    monkeypatch.setattr(media.np, "linspace", capture_linspace)
+    info = VideoInfo(str(tmp_path / "8k.mp4"), 7680, 4320, FPS, str(FPS), N, N / FPS, None)
+    media.sample_frames(info, count=32, budget_mb=20)
+    assert requested == [1]

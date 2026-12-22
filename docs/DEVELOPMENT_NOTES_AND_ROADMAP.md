@@ -1057,3 +1057,12 @@ Fixed in the follow-up:
 - Added regression tests for clean worker termination, current-frame preview errors, and stale preview-error rejection.
 
 The next Windows x64 / Python 3.12 run is the meaningful validation gate. The prior Run #214 result is **156 passed, 1 skipped with 3 worker-thread warnings**, not warning-free. Interactive Tk stress testing remains outstanding.
+
+
+## 2026-12-22 — Preview-cache memory and high-resolution sampling audit
+
+The first Windows validation of the 256 MiB Smart Preview LRU cache exposed three stale test fixtures: older queue tests supplied plain strings as preview payloads, while the production cache intentionally accepts decoded image objects with a measurable nbytes size. The fixtures now use small NumPy image arrays and verify object identity after caching. This was a test-contract mismatch, not a failure of the cache implementation. Run #216 therefore ended with 3 failed, 160 passed, 1 skipped; byte-compile and CLI smoke passed.
+
+The high-resolution sampling review found a real memory-budget bug in sample_frames(): max(6, ...) forced at least six decoded frames even when six frames exceeded the configured memory budget. At 7680×4320 RGB, six frames would require roughly 597 MB while the nominal budget is 400 MB. The minimum is now one frame; otherwise the requested sample count is capped by the estimated frame memory. A single frame can still exceed the budget when the source frame itself is larger than the budget, which is unavoidable without resizing or streaming samples.
+
+Regression tests capture the requested sampling count without allocating full-resolution frames: 8K with a 400 MB budget requests four frames; 8K with a 20 MB budget requests one. The next Windows x64 / Python 3.12 run will validate these changes together with the byte-bounded preview cache. Interactive GUI and real 8K stress testing remain outstanding.

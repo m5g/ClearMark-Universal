@@ -198,7 +198,8 @@ def sample_frames(info: VideoInfo, count: int = 32, start: float | None = None,
                   end: float | None = None, budget_mb: int = 400) -> tuple[list[float], list[np.ndarray]]:
     """Evenly spaced (times, frames) from [start, end], capped to fit in `budget_mb` of RAM."""
     per_frame = info.width * info.height * 3 / 1e6
-    count = max(6, min(count, int(budget_mb / max(per_frame, 0.01))))
+    # One full-resolution frame is the unavoidable minimum if it exceeds the budget.
+    count = max(1, min(count, int(budget_mb / max(per_frame, 0.01))))
     t0 = max(0.0, start or 0.0)
     t1 = min(info.duration, end if end is not None else info.duration)
     if t1 <= t0:
