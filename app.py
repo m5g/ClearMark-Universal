@@ -101,6 +101,7 @@ class App(tk.Tk):
         self.bind("<Right>", lambda e: self._key_step(e, 1))
         self.bind("<Delete>", self._key_delete)
         self.after(50, self._poll_jobs)
+        self.after(1000, self._refresh_ai_status)
         if initial_video:
             self.after(150, lambda: self.open_video(initial_video))
 
@@ -784,11 +785,16 @@ class App(tk.Tk):
             self.set_status(f"Could not start background task: {e}")
             messagebox.showerror("Could not start task", str(e), parent=self)
 
+    def _refresh_ai_status(self):
+        if self._closing:
+            return
+        # LaMa is initialized lazily in a worker; poll separately from the fast job queue.
+        self._update_ai_status()
+        self.after(1000, self._refresh_ai_status)
+
     def _poll_jobs(self):
         if self._closing:
             return
-        # The LaMa session is created lazily in a worker; reflect its provider as soon as it exists.
-        self._update_ai_status()
         try:
             while True:
                 item = self.jobs.get_nowait()
