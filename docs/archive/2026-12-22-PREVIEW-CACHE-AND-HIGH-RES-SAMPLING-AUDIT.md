@@ -24,3 +24,8 @@ The corrected tests and implementation require the Windows x64 / Python 3.12 CI 
 ## Follow-up CI result
 
 Windows Run #219 on commit b4b380b7a0c4c59d74f6111390094551e043b62f reported 1 failed, 164 passed, 1 skipped. Both new sample-memory tests passed, and the Smart Preview LRU tests passed. The remaining failure was one older RESULT-mode queue test still passing a string instead of an image-like object and asserting direct dict equality. That fixture is corrected to use a NumPy image array. Byte-compile and CLI smoke passed. A fresh consolidated Windows run is required before marking this audit validated.
+
+
+## Final validation
+
+Windows x64 / Python 3.12 Run #220 on commit 7a72a9405ec01da6ad8bf505561508657a426782 passed: 165 passed, 1 skipped in 35.78 seconds. Byte-compile and CLI smoke passed. The single skip is the known ffprobe-dependent PCM integration test unavailable in the runner image; PCM-to-AAC behavior remains covered by the separate real-encoder matrix. The preview cache tests and both synthetic 8K sampling-budget tests passed. This is automated Windows CI validation; it is not an interactive GUI test or a real 8K video stress benchmark.

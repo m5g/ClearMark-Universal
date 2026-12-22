@@ -1069,3 +1069,6 @@ Regression tests capture the requested sampling count without allocating full-re
 
 
 Follow-up validation note: Windows Run #219 on commit b4b380b7a0c4c59d74f6111390094551e043b62f completed with **1 failed, 164 passed, 1 skipped**. The LRU cache and both new 8K sampling-budget tests passed. The sole failure was one remaining legacy RESULT-mode test fixture that still used a string payload and asserted direct dictionary equality; the fixture is now converted to a small NumPy image and checks the cached object. Byte-compile and CLI smoke passed. Run #219 is not a clean pass; the consolidated follow-up commit is the next CI gate.
+
+
+Final validation: Windows x64 / Python 3.12 Run #220 on commit 7a72a9405ec01da6ad8bf505561508657a426782 passed: **165 passed, 1 skipped in 35.78 seconds**. Byte-compile and CLI smoke passed. The one skip is the known ffprobe-dependent PCM integration test unavailable in the runner image. The corrected image-cache fixtures, LRU accounting tests, and both 8K sample-budget tests passed. No interactive GUI or real 8K stress test was performed.
