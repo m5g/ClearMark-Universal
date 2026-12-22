@@ -197,3 +197,34 @@ This section records the actual state reported from the owner's Windows machine.
 
 ### Current exact stopping point
 No ONNX Runtime is installed in the global Python 3.13.17 interpreter used by the reported command. The owner reports cuDNN 9.18 installed. The project-specific interpreter/venv and cuDNN DLL visibility are still unknown. **No installation or machine change is authorized or has been performed.**
+
+
+## 2026-12-23 — Confirmed Windows portable distribution goal
+
+The project owner explicitly confirmed that ClearMark-Universal should be distributable as a portable Windows application launched through `ClearMark.exe`, without requiring the end user to install Python or manually configure a Python environment.
+
+### Confirmed distribution targets
+1. **Portable CPU edition** — self-contained application/runtime and required libraries, with CPU inference available as the compatibility baseline.
+2. **Portable NVIDIA edition** — CUDA-enabled build for compatible NVIDIA hardware, bundling the required compatible CUDA/cuDNN runtime DLLs where licensing and redistribution terms permit. Detect the actual active provider and fall back to CPU when GPU initialization is unavailable or fails.
+3. **Windows installer edition** — conventional installer/shortcuts as an additional delivery format, not a replacement for the portable archive.
+
+### Packaging principles
+- No dependency on a globally installed Python or a developer virtual environment at runtime.
+- Use application-relative paths and a predictable portable directory layout.
+- Keep user settings local to the application/user data strategy chosen for each distribution mode; portable mode should not unexpectedly write project state into the source checkout or require administrator rights.
+- Discover models through documented relative locations. Keep large model weights separable/optional where practical so the main application package is not unnecessarily large.
+- Include only the runtime libraries required by the selected backend; do not require users to install the full CUDA Toolkit merely to run the NVIDIA edition.
+- Preserve automatic provider detection, truthful active-provider reporting, and CPU fallback.
+- Handle FFmpeg, Qt, OpenCV, ONNX Runtime, plugins, and temporary/output paths explicitly in the packaged runtime.
+- Audit licenses and redistribution terms for every bundled runtime, plugin, codec component, and model/checkpoint before publishing packages.
+
+### Execution order and scope
+This is an approved product/distribution goal, not a claim that packaging is already implemented. Do not derail the current GPU environment investigation or start packaging prematurely. First stabilize and validate CPU/CUDA (and the separately supported DirectML path as applicable), then design and test the Windows frozen/portable build, followed by installer packaging. Packaging must be validated on a clean Windows machine without a developer Python installation and with both GPU-present and CPU-fallback scenarios.
+
+### Current owner's machine facts relevant to future packaging (read-only checks, 2026-12-23)
+- Project virtual environment: `D:\\clearmark\\.venv`, Python 3.13.17.
+- That environment currently has CPU package `onnxruntime==1.32.0`; available providers are `AzureExecutionProvider` and `CPUExecutionProvider`. Neither `onnxruntime-gpu` nor `onnxruntime-directml` is installed.
+- CUDA Toolkit 13.1.115 is installed; `nvcc` resolves under `C:\\Program Files\\NVIDIA GPU Computing Toolkit\\CUDA\\v13.1\\bin\\nvcc.exe`.
+- cuDNN 9.18 DLLs are present under `C:\\Program Files\\NVIDIA\\CUDNN\\v9.18\\bin\\13.1\\x64`; cuDNN 9.10 is also present under its CUDA 12.9 directory.
+- CUDA/cuDNN presence does not mean ONNX Runtime currently has a CUDA provider. No packages, PATH entries, or local project files were changed during these checks. The owner has not authorized installation or environment modification; continue read-only until explicit approval.
+- Python 3.13 is the current local venv version, while the project's established Windows CI compatibility gate is Python 3.12. Frozen-build support and dependency compatibility must be verified rather than assumed.
