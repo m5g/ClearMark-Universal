@@ -39,9 +39,11 @@ class AppSettings:
     export: ExportSettings = field(default_factory=ExportSettings)
     removal_method: str = "smart"
     removal_expand: int = 3
+    removal_shrink: int = 0
+    removal_feather: int = 0
     auto_shape: bool = True
     saved_regions: dict = field(default_factory=dict)   # "WxH" -> [LogoRegion.to_dict()]
-    version: int = 5
+    version: int = 6
 
 
 def _merge(cls, data: dict):
@@ -69,6 +71,8 @@ def load_settings(path: str = SETTINGS_PATH) -> AppSettings:
             export=_merge(ExportSettings, export_data),
             removal_method=method,
             removal_expand=int(data.get("removal_expand", 3)),
+            removal_shrink=int(data.get("removal_shrink", 0)),
+            removal_feather=int(data.get("removal_feather", 0)),
             auto_shape=bool(data.get("auto_shape", True)),
             saved_regions=data.get("saved_regions") or {},
         )
