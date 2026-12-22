@@ -27,7 +27,7 @@ Added tests for:
 
 ## Validation status
 
-Source changes and regression tests were committed to the private working branch. Windows x64 / Python 3.12 CI is the compatibility gate; results must be recorded only after the workflow completes.
+Windows x64 / Python 3.12 CI passed on 2026-12-22 (Run 170, commit `7e1014e54f98ab4e94132979c8e72480460838f6`): byte-compile passed, CLI smoke test passed, and pytest reported **133 passed, 1 skipped in 48.14 seconds**. All three new OpenCV reader lifecycle regression tests passed. The one skip is the existing ffprobe-dependent PCM integration test; the separate eight-case target-size/audio matrix remains covered.
 
 ## Boundaries
 
