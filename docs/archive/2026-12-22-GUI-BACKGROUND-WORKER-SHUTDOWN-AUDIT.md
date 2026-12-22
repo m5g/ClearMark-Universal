@@ -26,7 +26,7 @@ Reviewed `App.run_bg()`, the smart-preview worker, job polling, cancellation, an
 ## Regression coverage
 
 Added `tests/test_app_lifecycle.py` for:
-- waiting beyond the old timeout for a non-cancellable worker;
+- waiting beyond 60 polling intervals (the previous six-second limit) and until every worker has exited;
 - waiting for the smart-preview worker;
 - confirmation before waiting for a non-cancellable task;
 - cancellation signal before shutdown wait;
@@ -40,3 +40,6 @@ The changes are committed to the private working branch. Final Windows x64 / Pyt
 ## Boundaries
 
 This change coordinates the app-owned Python worker threads. It does not provide a force-kill mechanism for a hung native decoder, model runtime, or encoder. For a non-cancellable task, the app intentionally waits rather than destroying its UI while that task is still running.
+
+
+A first Windows x64 / Python 3.12 CI pass on Run 185 completed successfully: byte-compile and CLI smoke tests passed; pytest reported **140 passed, 1 skipped in 35.95 seconds**. The timeout regression was then strengthened to simulate more than the old six-second window and multiple workers; that final test revision is awaiting its own CI result.
