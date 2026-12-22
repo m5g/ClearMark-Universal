@@ -284,3 +284,14 @@ Read-only review of the official maintainer workaround and ORT CUDA DLL-loading 
 - Important caveat: issue #34644's original report is Linux, although the maintainer supplies general Python workaround steps. Windows wheel-tag filtering is encouraging but does not prove Windows plugin DLL load or inference.
 
 **Current status:** promising candidate, no GPU acceleration proven. Next: inspect package metadata if possible without downloading; then, only after explicit approval, perform an isolated plugin registration/device-discovery test, real LaMa inference, and CPU-vs-CUDA comparison. No package install, download, PATH edit, or local project change has occurred.
+
+
+## 2026-12-23 — CUDA Plugin EP 0.4.0 package metadata verified (read-only)
+
+Upstream packaging sources at tag `plugin-ep-cuda/v0.4.0` confirm that the CUDA 13 distribution is `onnxruntime-ep-cuda13==0.4.0`, importing as `onnxruntime_ep_cuda`. It is a platform-specific wheel tagged `py3-none-win_amd64` on Windows rather than a CPython-specific ABI wheel; its metadata requires Python >=3.11, so Python 3.13 is within the declared range. The owner's prior pip target-filter query independently returned 0.4.0 for CPython 3.13 / Windows x64 / binary-only.
+
+The wheel declares no Python runtime dependencies. ONNX Runtime core is installed separately; the plugin README's minimum is 1.24.4, and the maintainer's issue #34644 workaround specifically pairs core 1.32.0 with plugin 0.4.0. The wheel contains the Python helper package and native Windows plugin DLL `onnxruntime_providers_cuda.dll`; it is not an ORT core package or a full CUDA/cuDNN runtime bundle. CUDA/cuBLAS/cuDNN dependencies must be available from the system or another compatible runtime source.
+
+Registration uses `get_ep_name()` + `get_library_path()`, `register_execution_provider_library()`, then `get_ep_devices()` and `SessionOptions.add_provider_for_devices()`. Plugin discovery should be tested through this API rather than relying solely on the legacy provider list. Contributed-operator schema compatibility is a caveat even when the core version meets the minimum.
+
+**Assessment:** metadata and Python/platform compatibility are confirmed on paper; installation, native DLL registration, RTX 3060 device discovery, LaMa inference, actual CUDA execution and performance remain unverified. No download/install/PATH change/local project change was made. Continue read-only until explicit approval. Detailed evidence: `docs/archive/2026-12-23-CUDA-PLUGIN-EP-0.4.0-PACKAGE-METADATA.md`.
