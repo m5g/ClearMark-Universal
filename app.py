@@ -1043,10 +1043,13 @@ class App(tk.Tk):
         # Match the ROI context used by the selected processing path because the
         # dynamic drift detector uses inpainting over this ROI to estimate the logo.
         if self._method_key() == "smart":
-            pad = max(48, max((max(r.w, r.h) for r in self.regions), default=0)) + feather
+            prepared = [
+                prepare_region(r, w, h, expand, max(48, max(r.w, r.h)) + feather, shrink)
+                for r in self.regions
+            ]
         else:
             pad = expand + feather + TRACK_RADIUS + 8
-        prepared = [prepare_region(r, w, h, expand, pad, shrink) for r in self.regions]
+            prepared = [prepare_region(r, w, h, expand, pad, shrink) for r in self.regions]
         # Compute every mask against the untouched source frame, then tint the union.
         # This keeps overlaps consistent with Fast removal and shows dynamic logo
         # extensions detected for the current frame.
