@@ -1148,3 +1148,18 @@ The existing arbitrary PNG mask import, multi-mask intervals, and global Grow co
 ## 2026-12-23 — Grow / Shrink / Feather implementation
 
 Implemented the clarified non-destructive mask-boundary controls. No freehand brush or full contour editor was added. The original user mask remains unchanged; a shared `effective_mask()` applies Shrink then Grow, while `feather_alpha()` creates a smooth transition constrained inside the hard removal mask. Fast and Smart paths both use the same geometry and feather semantics. Smart temporal source exclusion continues to use the hard mask, not the feather alpha. The GUI exposes Grow (0–15 px), Shrink (0–15 px), and Feather (0–20 px); MASK OVERLAY reflects the effective mask and feather falloff. Settings are persisted under schema version 6 with zero Shrink/Feather defaults to preserve prior behavior. Regression tests were added for geometry, reversibility, alpha bounds, tight rectangular masks, Smart/Fast behavior, preview parameter propagation, and settings persistence. These tests have not yet been executed; Windows x64 / Python 3.12 validation remains pending. See `docs/archive/2026-12-23-MASK-GROW-SHRINK-FEATHER-IMPLEMENTATION.md`.
+
+
+## 2026-12-23 — Frame-specific effective-mask overlay alignment
+
+A final review found that the MASK OVERLAY displayed the static effective mask (Grow/Shrink/Feather), while `frame_mask()` can add frame-specific pixels when a detected semi-transparent logo drifts inside its tracking ring. Fast removal and Smart tracks already used this dynamic mask, so the overlay could omit pixels that processing would actually remove.
+
+### Change
+- Added shared `build_frame_mask()` to union active per-frame masks, including dynamic drift detection and overlapping regions.
+- Refactored `LogoRemover` to use the shared builder.
+- MASK OVERLAY now uses the same builder, evaluates all regions against an untouched source-frame copy, respects active time intervals, and tints the union once.
+- The preview prepares the same ROI padding as the selected processing path (Fast/Blur versus Smart), because the drift detector's inpaint estimate depends on its ROI context.
+- Added a regression test for dynamic per-frame additions, overlapping masks, and inactive time ranges.
+
+### Status and limits
+This closes a source-level discrepancy; it does not prove pixel-perfect Smart Preview/Export parity or perceptual quality on real broadcast footage. The focused test and the full Windows x64 / Python 3.12 gate must pass before this change is treated as validated. Interactive GUI and real-footage visual acceptance remain outstanding.

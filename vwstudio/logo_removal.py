@@ -261,6 +261,18 @@ def frame_mask(roi: np.ndarray, p: dict) -> np.ndarray:
     return effective_mask(combined, p["expand"], p.get("shrink", 0))
 
 
+def build_frame_mask(frame: np.ndarray, prepared: list[dict], t: float) -> np.ndarray:
+    """Union the exact per-frame masks used by removal, including dynamic logo drift."""
+    h, w = frame.shape[:2]
+    union = np.zeros((h, w), np.uint8)
+    for p in prepared:
+        if not p["region"].active(t) or not p["mask"].any():
+            continue
+        x0, y0, x1, y1 = p["box"]
+        current = frame_mask(frame[y0:y1, x0:x1], p)
+        union[y0:y1, x0:x1] = cv2.bitwise_or(union[y0:y1, x0:x1], current)
+    return union
+
 class LogoRemover:
     """Per-frame removal (fast fill or blur). Masks are prepared once per frame size."""
 
@@ -285,18 +297,12 @@ class LogoRemover:
         if self._size != (w, h):
             self._prepare(w, h)
 
-        # Build one frame-sized union from the masks active at this timestamp.
-        # This prevents overlapping regions from inpainting/blurring the same pixels twice.
-        union = np.zeros((h, w), np.uint8)
-        active_regions = []
-        for p in self._prepared:
-            if not p["region"].active(t) or not p["mask"].any():
-                continue
-            x0, y0, x1, y1 = p["box"]
-            roi = frame[y0:y1, x0:x1]
-            current = frame_mask(roi, p)
-            union[y0:y1, x0:x1] = cv2.bitwise_or(union[y0:y1, x0:x1], current)
-            active_regions.append(p)
+        # Build one frame-sized union from the exact per-frame masks. This includes
+        # dynamically detected logo drift and prevents overlapping regions being
+        # processed more than once.
+        active_regions = [p for p in self._prepared
+                          if p["region"].active(t) and p["mask"].any()]
+        union = build_frame_mask(frame, active_regions, t)
 
         if not active_regions or not union.any():
             return frame

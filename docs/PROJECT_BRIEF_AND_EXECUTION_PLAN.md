@@ -31,7 +31,7 @@ This is not a general video editor, a general motion-analysis suite, or a blur t
 - Multiple independent masks with time intervals and overlap handling.
 - ORIGINAL / MASK OVERLAY / RESULT preview modes; only active masks are shown.
 - Non-destructive Grow/Expand, Shrink/Contract, and Feather controls have been implemented in Fast and Smart paths.
-- The effective hard mask is used for inpainting coverage and temporal source exclusion; feathering blends only inside that hard mask.
+- The effective hard mask is used for inpainting coverage and temporal source exclusion; feathering blends only inside that hard mask. MASK OVERLAY uses the same frame-specific mask builder as Fast removal, including dynamic drift pixels, active time ranges, and overlap union.
 - GUI controls currently expose Grow 0–15 px, Shrink 0–15 px, Feather 0–20 px. Original mask data is retained; settings are persisted.
 
 ### Reconstruction and temporal safety
@@ -107,7 +107,7 @@ No candidate is approved for bundling or production integration yet.
 ## 6. What remains to be done
 
 ### P0 — finish and validate the current product-facing work
-1. Inspect the current implementation of Grow/Shrink/Feather and effective-mask preview; verify that the UI overlay matches the exact mask used by both Fast and Smart processing.
+1. **Completed in code:** align MASK OVERLAY with frame-specific processing masks, including dynamic drift detection, time ranges, and overlap union. Verify with the focused regression test and then visually on real footage.
 2. Run the latest Windows x64 / Python 3.12 CI only if code changed since the validated commit; do not trigger CI for this brief.
 3. Perform interactive GUI checks: import PNG/RGBA masks, add multiple masks, change time intervals, overlap masks, scrub preview, change Grow/Shrink/Feather, save/reopen settings.
 4. Use short representative Full-HD clips with semi-transparent logos and high-contrast boundaries. Compare no-removal, current LaMa/Fast, and Smart results. Inspect residual logo fringes, halos, seams, copied objects, and flicker.
@@ -164,4 +164,4 @@ A candidate is only successful if it:
 
 **Not yet proven:** real-footage perceptual quality, interactive GUI behaviour, real CUDA/DirectML acceleration, peak memory on long Full-HD exports, and full preview/export parity.
 
-**Next concrete task:** inspect and visually validate effective-mask preview plus Grow/Shrink/Feather on representative short Full-HD footage. Then expose and benchmark the actual LaMa execution provider. Model research should proceed with ProPainter (video), MAT (image comparison), and PowerPaint (optional) under explicit license and VRAM gates; LaMa remains the baseline.
+**Next concrete task:** visually validate the effective-mask overlay and Grow/Shrink/Feather on representative short Full-HD footage. Then expose and benchmark the actual LaMa execution provider. Model research should proceed with ProPainter (video), MAT (image comparison), and PowerPaint (optional) under explicit license and VRAM gates; LaMa remains the baseline.

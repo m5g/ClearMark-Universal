@@ -2481,3 +2481,36 @@ def test_smart_track_uses_same_effective_mask_geometry_as_fast_path():
 
     assert np.array_equal(track.p["mask"], expected)
 
+
+
+def test_build_frame_mask_unions_dynamic_masks_and_respects_time_ranges(monkeypatch):
+    import vwstudio.logo_removal as removal
+
+    frame = np.zeros((120, 160, 3), np.uint8)
+    first = LogoRegion(30, 30, 24, 24, start=1.0, end=3.0)
+    second = LogoRegion(42, 30, 24, 24)
+    prepared = [
+        removal.prepare_region(first, 160, 120, expand=0, pad=20),
+        removal.prepare_region(second, 160, 120, expand=0, pad=20),
+    ]
+
+    def fake_frame_mask(roi, p):
+        mask = p["mask"].copy()
+        # Simulate the frame-specific pixels added by the drift detector.
+        mask[0, 0] = 255
+        return mask
+
+    monkeypatch.setattr(removal, "frame_mask", fake_frame_mask)
+    union = removal.build_frame_mask(frame, prepared, t=2.0)
+    expected = np.zeros(frame.shape[:2], np.uint8)
+    for p in prepared:
+        if p['region'].active(2.0):
+            x0, y0, x1, y1 = p["box"]
+            expected[y0:y1, x0:x1] = cv2.bitwise_or(
+                expected[y0:y1, x0:x1], fake_frame_mask(frame[y0:y1, x0:x1], p))
+    assert np.array_equal(union, expected)
+    assert union.any()
+
+    inactive = removal.build_frame_mask(frame, prepared, t=4.0)
+    assert not np.any(inactive[30:54, 30:54])
+    assert np.any(inactive[30:54, 42:66])

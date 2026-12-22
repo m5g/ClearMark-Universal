@@ -18,8 +18,8 @@ try:
     from PIL import Image, ImageTk
 
     from vwstudio.ai_fill import available_execution_providers, download_model, model_available
-    from vwstudio.logo_removal import (METHODS, LogoRegion, detect_logos, effective_mask,
-                                       feather_alpha, refine_region)
+    from vwstudio.logo_removal import (METHODS, TRACK_RADIUS, LogoRegion, build_frame_mask,
+                                       detect_logos, feather_alpha, prepare_region, refine_region)
     from vwstudio.media import Cancelled, FrameReader, VideoInfo, find_ffmpeg, probe, sample_frames
     from vwstudio.pipeline import Processor, export_video, render_thumbnail
     from vwstudio.settings import load_settings, save_settings
@@ -1040,17 +1040,23 @@ class App(tk.Tk):
         expand = int(self.expand_var.get())
         shrink = int(self.shrink_var.get())
         feather = int(self.feather_var.get())
+        # Match the ROI context used by the selected processing path because the
+        # dynamic drift detector uses inpainting over this ROI to estimate the logo.
+        if self._method_key() == "smart":
+            pad = max(48, max((max(r.w, r.h) for r in self.regions), default=0)) + feather
+        else:
+            pad = expand + feather + TRACK_RADIUS + 8
+        prepared = [prepare_region(r, w, h, expand, pad, shrink) for r in self.regions]
+        # Compute every mask against the untouched source frame, then tint the union.
+        # This keeps overlaps consistent with Fast removal and shows dynamic logo
+        # extensions detected for the current frame.
+        hard = build_frame_mask(img.copy(), prepared, self.t)
+        if not hard.any():
+            return
+        alpha = feather_alpha(hard, feather)[..., None] * 0.5
         tint = np.array([60, 60, 255], dtype=np.float32)
-        for r in self.regions:
-            if not r.active(self.t):
-                continue
-            rr = r.clamp(w, h)
-            roi = img[rr.y:rr.y + rr.h, rr.x:rr.x + rr.w]
-            original = np.full(roi.shape[:2], 255, np.uint8) if rr.mask is None else rr.mask
-            hard = effective_mask(original, expand, shrink)
-            alpha = feather_alpha(hard, feather)[..., None] * 0.5
-            roi[:] = np.clip(roi.astype(np.float32) * (1.0 - alpha) + tint * alpha,
-                             0, 255).astype(np.uint8)
+        img[:] = np.clip(img.astype(np.float32) * (1.0 - alpha) + tint * alpha,
+                         0, 255).astype(np.uint8)
 
     # ------------------------------------------------------------------ drawing regions
     def _to_frame(self, cx, cy):
