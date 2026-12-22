@@ -104,7 +104,7 @@ def test_smart_preview_uses_export_lookahead_window(monkeypatch, tmp_path):
 
     result = processor.process(source, 1.0, with_watermark=False)
 
-    assert calls == [pipeline.LOOKAHEAD]
+    assert calls == [(pipeline.LOOKAHEAD, 0, 0)]
     assert np.all(result == 123)
 
 
