@@ -16,3 +16,6 @@ After estimating motion from frame `n-1` to `n`, release the grayscale ROI for `
 
 ## Product constraint
 Full HD maximum is the intended input-resolution scope. 4K/8K-specific tuning is not a priority. The application does not silently downscale or reject larger input files as part of this decision.
+
+## CI result
+Windows x64 / Python 3.12 Run #223 on code commit `9474a8104e0228e174ba6070d14f884af4b7e846` passed: **166 passed, 1 skipped in 32.05 seconds**. Byte-compile and CLI smoke passed. The single skip is the existing ffprobe-dependent PCM integration test. No peak-RAM measurement was performed.

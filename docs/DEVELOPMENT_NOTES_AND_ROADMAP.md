@@ -1085,3 +1085,5 @@ The intended source footage for logo removal is Full HD maximum (1920×1080). 4K
 - Reduced retained grayscale history to the newest frame: after estimating motion between frames *n-1* and *n*, frame *n-1*'s grayscale buffer is released. Crop/mask history remains because temporal source selection uses it.
 - Regression test verifies that only one grayscale ROI remains buffered while all adjacent motion transforms are still produced.
 - This is a source-level memory optimization plus Windows CI regression coverage, not a measured peak-RAM benchmark. Typical logo ROIs are much smaller than the full frame; oversized masks can still increase memory use.
+
+- Windows x64 / Python 3.12 CI Run #223 on code commit `9474a8104e0228e174ba6070d14f884af4b7e846` passed: **166 passed, 1 skipped**; byte-compile and CLI smoke test passed. The single skip is the known ffprobe-dependent PCM integration test.
