@@ -228,3 +228,39 @@ This is an approved product/distribution goal, not a claim that packaging is alr
 - cuDNN 9.18 DLLs are present under `C:\\Program Files\\NVIDIA\\CUDNN\\v9.18\\bin\\13.1\\x64`; cuDNN 9.10 is also present under its CUDA 12.9 directory.
 - CUDA/cuDNN presence does not mean ONNX Runtime currently has a CUDA provider. No packages, PATH entries, or local project files were changed during these checks. The owner has not authorized installation or environment modification; continue read-only until explicit approval.
 - Python 3.13 is the current local venv version, while the project's established Windows CI compatibility gate is Python 3.12. Frozen-build support and dependency compatibility must be verified rather than assumed.
+
+
+## 11. CUDA Plugin EP investigation — owner-machine follow-up (2026-12-23)
+
+This supersedes the earlier "current exact stopping point" in section 10. All observations below were supplied by the owner from read-only PowerShell commands. No package installation, download, PATH edit, or local file change was performed.
+
+### Newly confirmed environment facts
+- Project interpreter: `D:\\clearmark\\.venv\\Scripts\\python.exe`, Python 3.13.17.
+- Project environment has `onnxruntime==1.32.0`, the CPU distribution. Reported providers: `AzureExecutionProvider`, `CPUExecutionProvider`.
+- Neither `onnxruntime-gpu` nor `onnxruntime-directml` is installed.
+- CUDA Toolkit: 13.1.115; `nvcc` resolves under `C:\\Program Files\\NVIDIA GPU Computing Toolkit\\CUDA\\v13.1\\bin\\nvcc.exe`.
+- cuDNN 9.18 DLLs are present under `C:\\Program Files\\NVIDIA\\CUDNN\\v9.18\\bin\\13.1\\x64`. cuDNN 9.10 also exists under `C:\\Program Files\\NVIDIA\\CUDNN\\v9.10\\bin\\12.9`.
+- The CUDA 13.1 Toolkit bin directory contains `cublas64_13.dll`, `cublasLt64_13.dll`, and `cudart64_13.dll`; it also contains `cufft64_12.dll` and `cufftw64_12.dll`. Do not infer a CUDA 12 Toolkit installation solely from the cuFFT DLL's component ABI/versioned filename.
+- Read-only `pip index versions` against Microsoft's CUDA 13 package index reports `onnxruntime-ep-cuda13==0.4.0` available (also 0.3.0 and 0.2.0). This confirms index visibility, not yet that the selected wheel is installable/compatible in this exact environment.
+
+### Official compatibility research
+- ONNX Runtime issue #34644 (Dec 17, 2026) reports the PyPI `onnxruntime-gpu==1.32.0` release packaging gap and gives a temporary CUDA 13 workaround using the existing `onnxruntime==1.32.0` core plus `onnxruntime-ep-cuda13==0.4.0`.
+- The workaround registers the plugin through `onnxruntime_ep_cuda`, calls `register_execution_provider_library`, enumerates EP devices, and attaches the selected device to SessionOptions. The issue's example sets `ort.cuda_version = "13.0"` before `ort.preload_dlls()` when using the CPU core build, then registers the plugin.
+- The 0.4.0 release notes identify ONNX Runtime core 1.32.0 as the matched release. The release notes warn that matching contributed-operator schemas matters; a minimum core version alone is not a full compatibility guarantee.
+- Official CUDA EP docs state CUDA 13.0-built runtimes require CUDA 13.0 or newer, and cuDNN 8.x and 9.x are not interchangeable. The local CUDA 13.1 / cuDNN 9.18 combination is therefore directionally aligned with the CUDA 13 / cuDNN 9 family, but successful plugin loading and model inference remain unverified.
+- The current official ONNX Runtime source still maps CUDA 13 to the cuFFT DLL name `cufft64_12.dll`; this filename alone is not evidence of a wrong CUDA Toolkit major version.
+
+### Current assessment
+The CUDA Plugin EP 0.4.0 is now the leading candidate because it is explicitly matched to the installed ORT core 1.32.0 and the owner has CUDA 13.1 plus cuDNN 9.18. This is a promising compatibility match, not a confirmed working GPU setup. Python 3.13 wheel compatibility, actual DLL resolution, RTX 3060 session creation, LaMa inference, and performance/quality parity remain untested.
+
+### Safety / next steps
+- The owner has not authorized installation or changes; continue read-only and do not install, download, upgrade, uninstall, alter PATH, or edit local project files.
+- Before any future install recommendation, verify the plugin distribution's Windows x64 wheel tags for CPython 3.13 and its exact runtime dependencies. Index version visibility alone is insufficient.
+- If the owner explicitly approves installation later, use a reversible/isolated plan; preserve the CPU environment/package state and record exact package versions. Then register the CUDA plugin using its documented API, verify the actual active provider, run the real LaMa model, and compare CPU/CUDA outputs and benchmark timings using the existing harness.
+- Update the existing provider integration carefully: the plugin registration/device API differs from the current built-in-provider `InferenceSession(..., providers=[...])` flow. Do not assume simply adding the plugin package makes `CUDAExecutionProvider` appear in `get_available_providers()`.
+- Do not claim CUDA acceleration or benchmark results until the real model session and inference have succeeded.
+
+Official references:
+- https://github.com/microsoft/onnxruntime/issues/34644
+- https://onnxruntime.ai/docs/execution-providers/CUDA-ExecutionProvider.html
+- https://onnxruntime.ai/docs/install/
