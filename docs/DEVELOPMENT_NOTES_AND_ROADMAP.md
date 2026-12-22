@@ -1299,3 +1299,18 @@ The official ONNX Runtime issue #34644 maintainer workaround names CUDA runtime,
 A relevant Windows detail: CUDA Toolkit `bin` is already on PATH, but the cuDNN 9.18 directory (`C:\\Program Files\\NVIDIA\\CUDNN\\v9.18\\bin\\13.1\\x64`) is not. Official ORT CUDA docs demonstrate separate process-local `preload_dlls` calls for CUDA and cuDNN directories, avoiding a global PATH edit. The installed CPU ORT 1.32.0 API still needs runtime verification. CUDA 13.1 + cuDNN 9.18 is the correct major-version family; `cufft64_12.dll` is expected by the CUDA 13 loader mapping.
 
 Caveat: the original #34644 report is Linux, so its general maintainer workaround is not direct proof of Windows plugin success. The pip query with cp313/win_amd64 filters found a candidate but did not prove native loading. Next is an approved isolated registration/device-enumeration test, followed by real LaMa inference and CPU/CUDA comparison. No installs, downloads, PATH changes, or local edits were made.
+
+
+## 2026-12-23 — CUDA Plugin EP 0.4.0 packaging and compatibility research
+
+Read-only review of the upstream `plugin-ep-cuda/v0.4.0` tag confirms:
+- CUDA 13 package: `onnxruntime-ep-cuda13==0.4.0`; Python import: `onnxruntime_ep_cuda`.
+- Windows wheel is platform-specific `py3-none-win_amd64`, not tied to CPython 3.13 ABI; `requires-python >=3.11`. The owner's pip index query filtered for Python 3.13 / cp313 / win_amd64 / binary-only and returned 0.4.0.
+- Wheel metadata has no Python runtime dependencies. ORT core must be installed separately; package README minimum core is 1.24.4. Issue #34644 maintainer workaround pairs ORT 1.32.0 with plugin 0.4.0.
+- Wheel packages the Python helper module and native `onnxruntime_providers_cuda.dll`; it does not bundle the ORT core or the complete CUDA/cuDNN runtime stack. The host must provide compatible CUDA runtime, cuBLAS and optional/lazy cuDNN/cuFFT DLLs.
+- Registration contract: set `ort.cuda_version = "13.0"` before preload for the CPU core workaround; preload DLLs; register using `cuda_ep.get_ep_name()` and `cuda_ep.get_library_path()`; enumerate `ort.get_ep_devices()`; select the CUDA EP device and call `SessionOptions.add_provider_for_devices()` before creating the inference session.
+- A minimum ORT version does not guarantee contributed-operator schema compatibility; upstream recommends building core and plugin from the same revision when contributed operators matter.
+
+**Current status:** package metadata and Python/platform compatibility are confirmed on paper. No plugin wheel has been downloaded or installed. No registration, RTX 3060 enumeration, LaMa inference, actual CUDA kernel execution, or performance benchmark has been performed. No local machine changes or PATH changes were made. Continue read-only until explicit owner approval.
+
+Detailed record: `docs/archive/2026-12-23-CUDA-PLUGIN-EP-0.4.0-PACKAGE-METADATA.md`.
