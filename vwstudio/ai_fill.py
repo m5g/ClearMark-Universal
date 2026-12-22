@@ -98,7 +98,7 @@ class LamaInpainter:
                 self.in_img: (rgb.astype(np.float32) / 255.0).transpose(2, 0, 1)[None],
                 self.in_mask: m[None, None],
             })[0][0]
-        out = np.clip(out.transpose(1, 2, 0), 0, 255).astype(np.uint8)
+        out = np.clip(out.transpose(1, 2, 0) * 255.0, 0, 255).astype(np.uint8)
         out = cv2.cvtColor(cv2.resize(out, (cw, ch), interpolation=cv2.INTER_AREA), cv2.COLOR_RGB2BGR)
 
         result = img.copy()
