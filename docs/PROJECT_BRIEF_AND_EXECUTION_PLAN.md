@@ -167,3 +167,33 @@ A candidate is only successful if it:
 **Not yet proven:** real-footage perceptual quality, interactive GUI behaviour, real CUDA/DirectML acceleration, peak memory on long Full-HD exports, and full preview/export parity.
 
 **Next concrete task:** use the new benchmark harness with the actual LaMa weights and a representative Full-HD frame/mask. Run CPU and CUDA separately, then DirectML if needed; record warm-up/steady-state latency, GPU memory snapshots, RSS when available, and output consistency. Then measure end-to-end Smart processing separately. Model research should proceed with ProPainter (video), MAT (image comparison), and PowerPaint (optional) under explicit license and VRAM gates; LaMa remains the baseline.
+
+
+## 10. Latest owner-machine GPU environment checkpoint — 2026-12-23
+
+This section records the actual state reported from the owner's Windows machine. No package installation, environment modification, or local file change has been performed as part of this checkpoint.
+
+### Observed facts
+- Working directory shown in PowerShell: `D:\\clearmark`.
+- `python` resolves to global Python 3.13.17 at `C:\\Users\\GoodTough\\AppData\\Local\\Programs\\Python\\Python313\\Lib\\site-packages\\pip` (pip 26.3). The command `python -c "import onnxruntime..."` failed with `ModuleNotFoundError: No module named 'onnxruntime'`.
+- Therefore ONNX Runtime is not installed in the Python interpreter invoked by that command. This does not yet establish whether another interpreter or project virtual environment contains it.
+- GPU: NVIDIA GeForce RTX 3060, 12 GB VRAM.
+- NVIDIA driver reported by `nvidia-smi`: 617.42; CUDA UMD version reported: 13.4. This is the driver/runtime information shown by NVIDIA-SMI, not proof that a CUDA Toolkit or a matching ONNX Runtime CUDA EP is installed.
+- The owner reports that cuDNN 9.18 is installed. Its exact installation path and whether its DLL directory is visible to the Python process have not yet been verified.
+- At the time of the NVIDIA-SMI snapshot, approximately 3100 MiB of 12288 MiB GPU memory was in use and GPU utilization was 42%; Topaz Video and other desktop applications were visible in the process list. This is a transient snapshot, not a benchmark baseline.
+
+### Decisions / constraints
+- Do not install, upgrade, uninstall, or replace any Python/ONNX/CUDA/cuDNN package until the active project interpreter, virtual-environment layout, and DLL availability are established.
+- Do not modify the user's local machine or working copy on the assistant's initiative. The owner explicitly requested: nothing is to be installed or changed yet.
+- Do not assume the global Python 3.13 interpreter is the intended ClearMark environment. First identify the project virtual environment (if any) and the interpreter used to launch the app.
+- Do not assume that cuDNN 9.18 is discoverable merely because it is installed. Verify its DLL path / loader visibility only after locating the intended interpreter.
+- The earlier Windows CI compatibility gate is Python 3.12. The owner's reported Python 3.13.17 environment is a separate local environment and has not been validated by that CI run.
+
+### Pending read-only checks (no changes)
+1. From `D:\\clearmark`, identify the Python executable and whether `.venv`, `venv`, or `env` exists; inspect the project files to learn how the app is normally launched.
+2. Locate `cudnn64_9.dll` (the owner has not yet supplied the result of `where.exe cudnn64_9.dll`). If it is not on PATH, that is not by itself a reason to reinstall anything; use the actual installation path and the selected runtime's documented DLL-loading approach.
+3. Once the intended interpreter is identified, query its Python version, pip, ONNX Runtime version/providers (if present), and package state. Only then choose a compatible ONNX Runtime GPU build and dependency strategy.
+4. After the owner explicitly approves any installation, verify CUDAExecutionProvider is available and initializes with the real LaMa model. Then run the existing `vwstudio.benchmark_ai` CPU/CUDA tests on the same Full-HD frame and mask. Close GPU-heavy applications such as Topaz for cleaner measurements, if convenient.
+
+### Current exact stopping point
+No ONNX Runtime is installed in the global Python 3.13.17 interpreter used by the reported command. The owner reports cuDNN 9.18 installed. The project-specific interpreter/venv and cuDNN DLL visibility are still unknown. **No installation or machine change is authorized or has been performed.**
