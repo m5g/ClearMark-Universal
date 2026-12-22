@@ -246,6 +246,7 @@ def test_smart_preview_worker_publishes_result_without_touching_tk(monkeypatch):
     assert not worker.is_alive()
     assert app.jobs.get_nowait() == ("preview", "key", ("frame", 3.5))
     assert not app._smart_running
+    assert app._smart_thread is worker
 
 
 def test_smart_preview_thread_start_failure_resets_worker_state(monkeypatch):

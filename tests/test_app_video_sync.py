@@ -166,3 +166,50 @@ def test_duplicate_active_smart_preview_request_is_coalesced():
     assert app._smart_pending is None
     assert app._smart_active_key is None
     assert not app._smart_running
+
+
+
+def test_invalidation_clears_old_cache_and_pending_preview_request():
+    import threading
+    app = app_module.App.__new__(app_module.App)
+    app._processor = object()
+    app._fast_processor = object()
+    app._version = 8
+    app._smart_cache = {(1, 8): "old-frame"}
+    app._smart_lock = threading.Lock()
+    app._smart_pending = ((2, 8), object(), "queued-frame", 2.0)
+    app.schedule_refresh = lambda: None
+    app._update_summary = lambda: None
+
+    app._invalidate()
+
+    assert app._version == 9
+    assert app._processor is None
+    assert app._fast_processor is None
+    assert app._smart_cache == {}
+    assert app._smart_pending is None
+
+
+def test_completed_smart_preview_thread_handle_is_retained_for_shutdown_check():
+    import queue
+    import threading
+    app = app_module.App.__new__(app_module.App)
+    app._closing = False
+    app._smart_lock = threading.Lock()
+    app._smart_running = False
+    app._smart_pending = None
+    app._smart_active_key = None
+    app._smart_thread = None
+    app.jobs = queue.Queue()
+
+    class Processor:
+        def process(self, frame, timestamp):
+            return frame
+
+    app._request_smart_preview((3, 1), Processor(), "frame", 3.0)
+    worker = app._smart_thread
+    assert worker is not None
+    worker.join(timeout=2)
+    assert not worker.is_alive()
+    assert app._smart_thread is worker
+    assert not app._smart_running

@@ -553,9 +553,16 @@ class App(tk.Tk):
     def set_status(self, text: str):
         self.status.config(text=text)
 
+    def _clear_smart_preview_cache(self):
+        """Drop cached and queued previews from the previous settings/video generation."""
+        self._smart_cache.clear()
+        with self._smart_lock:
+            self._smart_pending = None
+
     def _invalidate(self):
         self._processor = self._fast_processor = None
         self._version += 1
+        self._clear_smart_preview_cache()
         self.schedule_refresh()
         self._update_summary()
 
@@ -624,8 +631,8 @@ class App(tk.Tk):
                     if req is None:
                         self._smart_active_key = None
                         self._smart_running = False
-                        self._smart_thread = None
-                        return
+                        # Keep the completed Thread handle until a new worker replaces it.
+                        # Shutdown can still inspect the last worker safely.
                     key, proc, frame, t = req
                     self._smart_active_key = key
                 try:
@@ -824,7 +831,7 @@ class App(tk.Tk):
         self._refresh_tree()
         self._processor = self._fast_processor = None
         self._version += 1
-        self._smart_cache.clear()
+        self._clear_smart_preview_cache()
         self.seek(0.0)
         key = f"{info.width}x{info.height}"
         if self.settings.saved_regions.get(key):
