@@ -1290,3 +1290,12 @@ References:
 The owner ran the Microsoft CUDA 13 package-index query with explicit pip target filters for CPython 3.13, ABI cp313, Windows x64 (win_amd64), and binary wheels only. The index returned onnxruntime-ep-cuda13==0.4.0 (and older versions). This is evidence that pip sees a binary candidate matching those target tags, resolving the prior uncertainty about whether a cp313/win_amd64 artifact is published. It is not proof of installation success, native DLL resolution, plugin registration, CUDA device discovery, or real LaMa inference.
 
 **Next:** inspect package metadata/runtime requirements without downloading or installing; await explicit owner approval before any environment change. The CPU ORT installation and local machine remain untouched.
+
+
+### Windows CUDA Plugin EP runtime DLL analysis — 2026-12-23
+
+The official ONNX Runtime issue #34644 maintainer workaround names CUDA runtime, cuBLAS, cuFFT, and cuDNN CUDA 13 Python packages as a fallback source of runtime DLLs when a compatible CUDA 13 PyTorch installation is not present. The owner already has CUDA Toolkit 13.1 and cuDNN 9.18 system DLLs, so duplicate Python NVIDIA packages should not be installed before testing the existing installation.
+
+A relevant Windows detail: CUDA Toolkit `bin` is already on PATH, but the cuDNN 9.18 directory (`C:\\Program Files\\NVIDIA\\CUDNN\\v9.18\\bin\\13.1\\x64`) is not. Official ORT CUDA docs demonstrate separate process-local `preload_dlls` calls for CUDA and cuDNN directories, avoiding a global PATH edit. The installed CPU ORT 1.32.0 API still needs runtime verification. CUDA 13.1 + cuDNN 9.18 is the correct major-version family; `cufft64_12.dll` is expected by the CUDA 13 loader mapping.
+
+Caveat: the original #34644 report is Linux, so its general maintainer workaround is not direct proof of Windows plugin success. The pip query with cp313/win_amd64 filters found a candidate but did not prove native loading. Next is an approved isolated registration/device-enumeration test, followed by real LaMa inference and CPU/CUDA comparison. No installs, downloads, PATH changes, or local edits were made.
