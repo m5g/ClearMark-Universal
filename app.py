@@ -71,6 +71,7 @@ class App(tk.Tk):
         self._smart_lock = threading.Lock()
         self._smart_running = False
         self._smart_pending = None
+        self._smart_active_key = None
         self._smart_thread: threading.Thread | None = None
         self._worker_threads: set[threading.Thread] = set()
         self._worker_lock = threading.Lock()
@@ -80,6 +81,7 @@ class App(tk.Tk):
         self._seek_job = None
         self._seek_generation = 0
         self._refresh_job = None
+        self._refresh_generation = 0
         self._view = (1.0, 0, 0)
         self._drag = None
         self._rubber = None
@@ -602,9 +604,13 @@ class App(tk.Tk):
         return self._fast_processor
 
     def _request_smart_preview(self, key, processor: Processor, frame, t: float):
-        """Build the best-quality preview in the background; newer requests replace older ones."""
+        """Build the best-quality preview; coalesce duplicate keys and keep only the newest pending frame."""
         with self._smart_lock:
             if self._closing:
+                return
+            if key == self._smart_active_key:
+                return
+            if self._smart_pending is not None and key == self._smart_pending[0]:
                 return
             self._smart_pending = (key, processor, frame, t)
             if self._smart_running:
@@ -616,9 +622,12 @@ class App(tk.Tk):
                 with self._smart_lock:
                     req, self._smart_pending = self._smart_pending, None
                     if req is None:
+                        self._smart_active_key = None
                         self._smart_running = False
+                        self._smart_thread = None
                         return
-                key, proc, frame, t = req
+                    key, proc, frame, t = req
+                    self._smart_active_key = key
                 try:
                     result = proc.process(frame, t)
                     if not self._closing:
@@ -626,6 +635,10 @@ class App(tk.Tk):
                 except Exception as e:
                     if not self._closing:
                         self.jobs.put(("status", f"Preview error: {e}"))
+                finally:
+                    with self._smart_lock:
+                        if self._smart_active_key == key:
+                            self._smart_active_key = None
         thread = threading.Thread(target=worker, daemon=True)
         with self._smart_lock:
             self._smart_thread = thread
@@ -635,6 +648,7 @@ class App(tk.Tk):
             with self._smart_lock:
                 self._smart_running = False
                 self._smart_pending = None
+                self._smart_active_key = None
                 self._smart_thread = None
             self.jobs.put(("status", f"Could not start preview worker: {e}"))
 
@@ -724,7 +738,7 @@ class App(tk.Tk):
                         self._smart_cache[key] = img
                         while len(self._smart_cache) > 24:
                             self._smart_cache.pop(next(iter(self._smart_cache)))
-                        if key == self._preview_key():
+                        if key == self._preview_key() and self.preview_mode.get() == "RESULT":
                             self.schedule_refresh(0)
                             if not self.busy:
                                 self.set_status("Showing the best-quality result for this frame.")
@@ -878,9 +892,22 @@ class App(tk.Tk):
         self.delete_selected()
 
     def schedule_refresh(self, delay=60):
-        if self._refresh_job:
-            self.after_cancel(self._refresh_job)
-        self._refresh_job = self.after(delay, self.refresh_preview)
+        self._refresh_generation += 1
+        generation = self._refresh_generation
+        if self._refresh_job is not None:
+            try:
+                self.after_cancel(self._refresh_job)
+            except tk.TclError:
+                # The callback may already be in Tk's dispatch queue; generation
+                # validation below makes that stale callback harmless.
+                pass
+        self._refresh_job = self.after(delay, lambda: self._run_scheduled_refresh(generation))
+
+    def _run_scheduled_refresh(self, generation: int):
+        if generation != self._refresh_generation:
+            return
+        self._refresh_job = None
+        self.refresh_preview()
 
     def _set_preview_mode(self, mode: str):
         self.preview_mode.set(mode)

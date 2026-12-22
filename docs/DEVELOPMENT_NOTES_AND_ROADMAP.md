@@ -1026,3 +1026,21 @@ Fixed in `ab9d87c`: `_poll_jobs()` now admits a smart-preview result into the ca
 Regression tests in `f5bd9c1` and `c89556a` cover old-generation rejection and same-generation non-current-frame caching.
 
 Windows Run #206 passed on the preceding seek/reader synchronization commit `4b72557`: byte-compile, CLI smoke test, and pytest all succeeded. Windows x64 / Python 3.12 Run #210 passed on commit `cb3b9422642898c404e57d69f8725b9110d03649`: byte-compile passed, CLI smoke passed, and pytest reported **150 passed, 1 skipped**. This run includes the stale-preview cache-generation regression tests.
+
+
+## 2026-12-22 — Preview cache and mode synchronization audit
+
+A focused review of Smart Preview request coalescing and rapid ORIGINAL / MASK OVERLAY / RESULT switching identified three UI-state issues:
+
+- A Smart Preview completion for the current frame could schedule a redraw and announce that the best result was showing even after the user had switched away from RESULT. The result remains useful as a cache entry, but it must not disturb another preview mode.
+- Repeated requests for a frame already being processed, or already queued as the newest pending frame, could enqueue duplicate work.
+- A debounced canvas refresh callback that had already entered Tk dispatch could outlive cancellation; without a generation guard, an old callback could clear the handle for a newer scheduled refresh.
+
+Changes on the private working branch:
+
+- Smart Preview now tracks the active key and coalesces duplicate active/pending requests. A different newer request still replaces the single pending request, preserving the latest-frame-wins policy.
+- Completed results from the current video/settings generation are still cached while another mode is visible, but only a current-frame completion while RESULT is selected triggers a redraw/status update.
+- Scheduled canvas refreshes now carry a generation. A stale callback returns without rendering or clearing the newer callback handle; cancellation errors caused by an already-dispatched callback are harmless.
+- Added regression tests for duplicate request coalescing, pending latest-frame behavior, mode-aware completion, and stale scheduled refresh callbacks.
+
+The change does not cancel in-progress Smart Preview computation merely because the user switches to ORIGINAL or MASK OVERLAY. It lets that computation finish and cache its valid result for a later return to RESULT; only redundant queued work is coalesced. Interactive Tk stress testing remains outstanding.

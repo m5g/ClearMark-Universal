@@ -83,3 +83,86 @@ def test_smart_preview_for_other_frame_in_current_generation_is_cached_only():
     app._poll_jobs()
 
     assert app._smart_cache == {(90, 5): "same-video-other-frame"}
+
+
+
+def test_smart_preview_completion_is_cached_but_does_not_refresh_other_modes():
+    app = make_poll_app(version=5, current_key=(120, 5))
+    app.preview_mode = type("Mode", (), {"get": lambda self: "ORIGINAL"})()
+    app.jobs.put(("preview", (120, 5), "best-result"))
+    app._poll_jobs()
+    assert app._smart_cache == {(120, 5): "best-result"}
+
+
+def test_smart_preview_completion_refreshes_only_result_mode():
+    app = make_poll_app(version=5, current_key=(120, 5))
+    app.preview_mode = type("Mode", (), {"get": lambda self: "RESULT"})()
+    refreshed, statuses = [], []
+    app.schedule_refresh = refreshed.append
+    app.set_status = statuses.append
+    app.jobs.put(("preview", (120, 5), "best-result"))
+    app._poll_jobs()
+    assert app._smart_cache == {(120, 5): "best-result"}
+    assert refreshed == [0]
+    assert statuses == ["Showing the best-quality result for this frame."]
+
+
+def test_stale_scheduled_refresh_cannot_clear_or_run_newer_refresh():
+    app = app_module.App.__new__(app_module.App)
+    app._refresh_generation = 0
+    app._refresh_job = None
+    callbacks, cancelled, rendered = [], [], []
+    app.after = lambda _delay, callback: callbacks.append(callback) or f"job-{len(callbacks)}"
+    app.after_cancel = cancelled.append
+    app.refresh_preview = lambda: rendered.append(True)
+    app.schedule_refresh(0)
+    old_callback = callbacks[-1]
+    app.schedule_refresh(0)
+    new_job = app._refresh_job
+    old_callback()
+    assert rendered == []
+    assert app._refresh_job == new_job
+    callbacks[-1]()
+    assert rendered == [True]
+    assert app._refresh_job is None
+    assert cancelled == ["job-1"]
+
+
+def test_duplicate_active_smart_preview_request_is_coalesced():
+    import queue
+    import threading
+    app = app_module.App.__new__(app_module.App)
+    app._closing = False
+    app._smart_lock = threading.Lock()
+    app._smart_running = False
+    app._smart_pending = None
+    app._smart_active_key = None
+    app._smart_thread = None
+    app.jobs = queue.Queue()
+    entered, release = threading.Event(), threading.Event()
+    calls = []
+
+    class Processor:
+        def process(self, frame, timestamp):
+            calls.append((frame, timestamp))
+            if frame == "first":
+                entered.set()
+                assert release.wait(2)
+            return frame
+
+    proc = Processor()
+    app._request_smart_preview((1, 1), proc, "first", 1.0)
+    assert entered.wait(2)
+    app._request_smart_preview((1, 1), proc, "duplicate", 1.0)
+    app._request_smart_preview((2, 1), proc, "second", 2.0)
+    app._request_smart_preview((2, 1), proc, "duplicate-second", 2.0)
+    with app._smart_lock:
+        assert app._smart_pending[0] == (2, 1)
+    release.set()
+    worker = app._smart_thread
+    worker.join(timeout=3)
+    assert not worker.is_alive()
+    assert calls == [("first", 1.0), ("second", 2.0)]
+    assert app._smart_pending is None
+    assert app._smart_active_key is None
+    assert not app._smart_running
