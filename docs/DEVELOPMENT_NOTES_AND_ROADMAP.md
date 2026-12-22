@@ -1015,3 +1015,14 @@ Changes on the private working branch:
 Commits: 92f6fac (seek guard), 44a2d80 (tests), f528e99 (safe reader swap).
 
 Validation status: tests have been added but have NOT yet been executed. The next meaningful gate is the Windows x64 / Python 3.12 workflow. Static review confirms that main-reader seeking remains on the Tk thread; background smart preview uses its own processing path and publishes results through the queue, while preview keys include the video/settings generation so stale results are not displayed. Interactive GUI stress testing (rapid slider scrubbing, stepping, switching videos, and toggling RESULT) remains outstanding.
+
+
+### Follow-up: stale Smart Preview completion
+
+The first audit pass confirmed stale results were not rendered because preview keys include the video/settings generation. A further queue-path review found that an old worker could nevertheless repopulate the in-memory cache after a video switch cleared it. The result was not displayed, but stale cache entries could consume capacity.
+
+Fixed in `ab9d87c`: `_poll_jobs()` now admits a smart-preview result into the cache only when its generation matches the current `_version`. Exact current-frame results schedule a redraw; same-generation results for another frame are cached but do not redraw. Old-generation results are discarded.
+
+Regression tests in `f5bd9c1` and `c89556a` cover old-generation rejection and same-generation non-current-frame caching.
+
+Windows Run #206 passed on the preceding seek/reader synchronization commit `4b72557`: byte-compile, CLI smoke test, and pytest all succeeded. The follow-up stale-preview cache fix is awaiting its own CI run.

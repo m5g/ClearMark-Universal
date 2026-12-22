@@ -54,3 +54,26 @@ At the time this note was written, the new tests had not run. No claim is made t
 - 92f6facabe7bf0e496fb422621c42da04ffab012 — guard debounced seeks against stale callbacks
 - 44a2d80c978c896ca77d7cc91e878932645c4656 — regression tests
 - f528e99ee0014c9e49b128b8fba94539f92e126f — safe video-reader swap
+
+
+## Follow-up finding: stale Smart Preview can repopulate the cache
+
+The first pass correctly checked the full preview key before redrawing, so an old result was not shown on the current video. However, `_poll_jobs()` inserted every completed preview into `_smart_cache` before checking the key. If a worker finished after `open_video()` cleared the cache, it could insert an entry from the previous video generation. That entry was not displayed, but it could occupy cache capacity.
+
+### Fix
+
+- Only cache a preview when its generation component (`key[1]`) matches the current `_version`.
+- Only schedule a redraw and update the “best-quality result” status when the full key matches `_preview_key()`.
+- Same-generation results for another frame remain useful cache entries but do not redraw the current frame.
+- Results from a prior video/settings generation are discarded outright.
+
+### Additional tests
+
+- `test_smart_preview_from_old_video_generation_is_discarded`
+- `test_smart_preview_for_other_frame_in_current_generation_is_cached_only`
+
+The tests use a stubbed Tk queue poller; interactive Smart Preview stress testing remains outstanding.
+
+## Validation update
+
+Windows x64 / Python 3.12 Run #206 passed on commit `4b72557d9f577d4a43d55b28e77a7dcb047ba85b`: byte-compile, CLI smoke, and pytest all succeeded. The cache-generation follow-up is newer than that run and has not yet been validated by CI.
