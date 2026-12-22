@@ -2308,3 +2308,54 @@ def test_smart_track_retains_only_latest_grayscale_frame(monkeypatch):
 
     assert calls == [(0, 1), (1, 2), (2, 3)]
     assert sorted(track.motion) == [0, 1, 2]
+
+
+def test_import_rgba_mask_applies_alpha_and_preserves_exact_shape(tmp_path):
+    from vwstudio.mask_io import load_png_mask
+
+    # OpenCV writes BGRA; white RGB with alpha controls the effective mask strength.
+    rgba = np.zeros((H, W, 4), dtype=np.uint8)
+    rgba[31:36, 41:47, :3] = 255
+    rgba[31:33, 41:44, 3] = 255
+    rgba[33:35, 44:47, 3] = 128
+    rgba[35, 36, 46:47, 3] = 127
+    path = str(tmp_path / "rgba-mask.png")
+    assert cv2.imwrite(path, rgba)
+
+    region = load_png_mask(path, W, H)
+
+    assert (region.x, region.y, region.w, region.h) == (41, 31, 6, 4)
+    assert np.all(region.mask[0:2, 0:3] == 255)
+    assert np.all(region.mask[2:4, 3:6] == 255)
+    assert np.all(region.mask[3, 5] == 255)
+    assert region.mask[3, 4] == 0
+
+
+def test_lama_inpainter_only_replaces_pixels_inside_original_mask():
+    from vwstudio.ai_fill import LamaInpainter
+
+    class FakeSession:
+        def get_inputs(self):
+            return [type("Input", (), {"name": "image"})(), type("Input", (), {"name": "mask"})()]
+
+        def run(self, _outputs, feeds):
+            assert feeds["image"].shape == (1, 3, 512, 512)
+            assert feeds["mask"].shape == (1, 1, 512, 512)
+            assert feeds["mask"].max() == 1.0
+            # A synthetic generated patch, independent of the source image.
+            return [np.full((1, 3, 512, 512), 0.75, dtype=np.float32)]
+
+    inpainter = LamaInpainter.__new__(LamaInpainter)
+    inpainter.sess = FakeSession()
+    inpainter.in_img, inpainter.in_mask = "image", "mask"
+    image = np.full((96, 128, 3), 40, dtype=np.uint8)
+    mask = np.zeros((96, 128), dtype=np.uint8)
+    mask[0:12, 0:18] = 255  # corner case: context crop touches both frame edges
+    mask[40:55, 60:80] = 255
+
+    result = inpainter.inpaint(image, mask)
+
+    assert result.shape == image.shape
+    assert np.array_equal(result[mask == 0], image[mask == 0])
+    assert np.all(result[mask > 0] > image[mask > 0])
+    assert np.array_equal(image, np.full_like(image, 40))  # input is not mutated
