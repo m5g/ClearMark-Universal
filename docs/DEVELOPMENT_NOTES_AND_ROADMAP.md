@@ -1025,4 +1025,4 @@ Fixed in `ab9d87c`: `_poll_jobs()` now admits a smart-preview result into the ca
 
 Regression tests in `f5bd9c1` and `c89556a` cover old-generation rejection and same-generation non-current-frame caching.
 
-Windows Run #206 passed on the preceding seek/reader synchronization commit `4b72557`: byte-compile, CLI smoke test, and pytest all succeeded. The follow-up stale-preview cache fix is awaiting its own CI run.
+Windows Run #206 passed on the preceding seek/reader synchronization commit `4b72557`: byte-compile, CLI smoke test, and pytest all succeeded. Windows x64 / Python 3.12 Run #210 passed on commit `cb3b9422642898c404e57d69f8725b9110d03649`: byte-compile passed, CLI smoke passed, and pytest reported **150 passed, 1 skipped**. This run includes the stale-preview cache-generation regression tests.

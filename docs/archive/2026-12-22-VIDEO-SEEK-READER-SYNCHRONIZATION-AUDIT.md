@@ -76,4 +76,4 @@ The tests use a stubbed Tk queue poller; interactive Smart Preview stress testin
 
 ## Validation update
 
-Windows x64 / Python 3.12 Run #206 passed on commit `4b72557d9f577d4a43d55b28e77a7dcb047ba85b`: byte-compile, CLI smoke, and pytest all succeeded. The cache-generation follow-up is newer than that run and has not yet been validated by CI.
+Windows x64 / Python 3.12 Run #206 passed on commit `4b72557d9f577d4a43d55b28e77a7dcb047ba85b`: byte-compile, CLI smoke, and pytest all succeeded. Windows x64 / Python 3.12 Run #210 passed on commit `cb3b9422642898c404e57d69f8725b9110d03649`: byte-compile and CLI smoke passed; pytest reported **150 passed, 1 skipped**. The added stale-preview generation tests passed.
