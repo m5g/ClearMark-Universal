@@ -43,3 +43,8 @@ This change coordinates the app-owned Python worker threads. It does not provide
 
 
 A first Windows x64 / Python 3.12 CI pass on Run 185 completed successfully: byte-compile and CLI smoke tests passed; pytest reported **140 passed, 1 skipped in 35.95 seconds**. The timeout regression was then strengthened to simulate more than the old six-second window and multiple workers. Final Windows x64 / Python 3.12 CI passed on Run 188 (commit `b83092b1c600c4f5ca354765387964fd830206b9`): byte-compile passed, CLI smoke test passed, and pytest reported **140 passed, 1 skipped in 46.92 seconds**. The extended wait/multiple-worker regression passed.
+
+
+## Worker startup failure follow-up
+
+A final path check found that `threading.Thread.start()` itself could raise (for example, due to runtime resource exhaustion) after `busy` was set and the thread handle was registered. Without handling, the UI could remain permanently busy despite no worker having started. `run_bg()` now removes the unstarted handle, clears cancellation/busy state, restores the cursor and Cancel button, and reports a clear startup error. Added `test_run_bg_restores_ui_when_thread_start_fails`. This follow-up awaits Windows CI.
