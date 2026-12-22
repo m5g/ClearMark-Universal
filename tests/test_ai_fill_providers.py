@@ -1,0 +1,96 @@
+"""Provider selection tests for LaMa ONNX inference (no model download required)."""
+import sys
+from types import SimpleNamespace
+
+import pytest
+
+from vwstudio import ai_fill
+
+
+class _FakeOptions:
+    def __init__(self):
+        self.config = []
+        self.enable_mem_pattern = True
+        self.execution_mode = None
+
+    def add_session_config_entry(self, key, value):
+        self.config.append((key, value))
+
+
+class _FakeSession:
+    def __init__(self, providers):
+        self._providers = providers
+
+    def get_providers(self):
+        return self._providers
+
+
+def _fake_ort(available, fail=()):
+    calls = []
+
+    def make_session(path, options, providers):
+        calls.append((path, options, providers))
+        if providers[0] in fail:
+            raise RuntimeError("provider initialization failed")
+        return _FakeSession([providers[0]] + providers[1:])
+
+    module = SimpleNamespace(
+        get_available_providers=lambda: list(available),
+        SessionOptions=_FakeOptions,
+        GraphOptimizationLevel=SimpleNamespace(ORT_ENABLE_ALL=99),
+        ExecutionMode=SimpleNamespace(ORT_SEQUENTIAL=1),
+        InferenceSession=make_session,
+    )
+    return module, calls
+
+
+def test_available_execution_providers_are_prioritized(monkeypatch):
+    fake, _ = _fake_ort(["CPUExecutionProvider", "DmlExecutionProvider", "CUDAExecutionProvider"])
+    monkeypatch.setitem(sys.modules, "onnxruntime", fake)
+    assert ai_fill.available_execution_providers() == (
+        "CUDAExecutionProvider", "DmlExecutionProvider", "CPUExecutionProvider"
+    )
+
+
+@pytest.mark.parametrize(
+    ("available", "expected"),
+    [
+        (["CUDAExecutionProvider", "CPUExecutionProvider"], "CUDAExecutionProvider"),
+        (["DmlExecutionProvider", "CPUExecutionProvider"], "DmlExecutionProvider"),
+        (["CPUExecutionProvider"], "CPUExecutionProvider"),
+    ],
+)
+def test_load_session_uses_best_available_provider(monkeypatch, available, expected):
+    fake, calls = _fake_ort(available)
+    monkeypatch.setitem(sys.modules, "onnxruntime", fake)
+    session, active = ai_fill.LamaInpainter._load_session("model.onnx")
+    assert active == expected
+    assert session.get_providers()[0] == expected
+    assert calls[0][2][0] == expected
+
+
+def test_load_session_falls_back_when_cuda_initialization_fails(monkeypatch):
+    fake, calls = _fake_ort(
+        ["CUDAExecutionProvider", "DmlExecutionProvider", "CPUExecutionProvider"],
+        fail={"CUDAExecutionProvider"},
+    )
+    monkeypatch.setitem(sys.modules, "onnxruntime", fake)
+    session, active = ai_fill.LamaInpainter._load_session("model.onnx")
+    assert active == "DmlExecutionProvider"
+    assert [call[2][0] for call in calls] == ["CUDAExecutionProvider", "DmlExecutionProvider"]
+
+
+def test_directml_session_uses_supported_execution_options(monkeypatch):
+    fake, calls = _fake_ort(["DmlExecutionProvider", "CPUExecutionProvider"])
+    monkeypatch.setitem(sys.modules, "onnxruntime", fake)
+    ai_fill.LamaInpainter._load_session("model.onnx")
+    options = calls[0][1]
+    assert options.execution_mode == fake.ExecutionMode.ORT_SEQUENTIAL
+    assert options.enable_mem_pattern is False
+
+
+def test_no_provider_raises_clear_error(monkeypatch):
+    fake, _ = _fake_ort([])
+    monkeypatch.setitem(sys.modules, "onnxruntime", fake)
+    with pytest.raises(RuntimeError, match="no usable execution provider"):
+        ai_fill.LamaInpainter._load_session("model.onnx")
