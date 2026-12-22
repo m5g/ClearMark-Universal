@@ -633,6 +633,7 @@ class App(tk.Tk):
                         self._smart_running = False
                         # Keep the completed Thread handle until a new worker replaces it.
                         # Shutdown can still inspect the last worker safely.
+                        return
                     key, proc, frame, t = req
                     self._smart_active_key = key
                 try:
@@ -641,7 +642,7 @@ class App(tk.Tk):
                         self.jobs.put(("preview", key, result))
                 except Exception as e:
                     if not self._closing:
-                        self.jobs.put(("status", f"Preview error: {e}"))
+                        self.jobs.put(("preview_error", key, str(e)))
                 finally:
                     with self._smart_lock:
                         if self._smart_active_key == key:
@@ -749,6 +750,14 @@ class App(tk.Tk):
                             self.schedule_refresh(0)
                             if not self.busy:
                                 self.set_status("Showing the best-quality result for this frame.")
+                    continue
+                if kind == "preview_error":
+                    key, error = item[1], item[2]
+                    # Errors are also generation-bound: an old worker must not
+                    # overwrite the status for a newer frame, mode, or video.
+                    if (key[1] == self._version and key == self._preview_key()
+                            and self.preview_mode.get() == "RESULT"):
+                        self.set_status(f"Preview error: {error}")
                     continue
                 self.busy = False
                 self.config(cursor="")

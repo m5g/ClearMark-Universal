@@ -1044,3 +1044,16 @@ Changes on the private working branch:
 - Added regression tests for duplicate request coalescing, pending latest-frame behavior, mode-aware completion, and stale scheduled refresh callbacks.
 
 The change does not cancel in-progress Smart Preview computation merely because the user switches to ORIGINAL or MASK OVERLAY. It lets that computation finish and cache its valid result for a later return to RESULT; only redundant queued work is coalesced. Interactive Tk stress testing remains outstanding.
+
+
+
+### Follow-up: Smart Preview worker termination and error ownership
+
+Run #214 on commit `26627a4` passed Windows x64 / Python 3.12 with **156 passed, 1 skipped**, but its pytest log exposed three thread-exception warnings. The Smart Preview worker consumed its last request, looped once more, observed an empty pending slot, and then attempted to unpack `None`. The assertions passed, but the worker emitted an unhandled thread exception; this is treated as a real defect, not as a clean pass.
+
+Fixed in the follow-up:
+- The worker now returns from the thread immediately when no pending request remains, after clearing active/running state under the lock. The completed thread handle remains available for shutdown inspection.
+- Preview-processing failures now enter the UI queue with their preview key. The Tk poller displays an error only if it still belongs to the current video/settings generation, current frame, and RESULT mode. A late failure from an obsolete request cannot overwrite the status for the current view.
+- Added regression tests for clean worker termination, current-frame preview errors, and stale preview-error rejection.
+
+The next Windows x64 / Python 3.12 run is the meaningful validation gate. The prior Run #214 result is **156 passed, 1 skipped with 3 worker-thread warnings**, not warning-free. Interactive Tk stress testing remains outstanding.

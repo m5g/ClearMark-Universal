@@ -213,3 +213,53 @@ def test_completed_smart_preview_thread_handle_is_retained_for_shutdown_check():
     assert not worker.is_alive()
     assert app._smart_thread is worker
     assert not app._smart_running
+
+
+
+def test_smart_preview_worker_exits_cleanly_when_no_pending_request():
+    import queue
+    import threading
+    app = app_module.App.__new__(app_module.App)
+    app._closing = False
+    app._smart_lock = threading.Lock()
+    app._smart_running = False
+    app._smart_pending = None
+    app._smart_active_key = None
+    app._smart_thread = None
+    app.jobs = queue.Queue()
+
+    class Processor:
+        def process(self, frame, timestamp):
+            return frame
+
+    app._request_smart_preview((7, 1), Processor(), "frame", 7.0)
+    worker = app._smart_thread
+    worker.join(timeout=2)
+
+    assert not worker.is_alive()
+    assert not app._smart_running
+    assert app._smart_active_key is None
+    assert app.jobs.get_nowait() == ("preview", (7, 1), "frame")
+    assert app.jobs.empty()
+
+
+def test_stale_smart_preview_error_does_not_overwrite_current_status():
+    app = make_poll_app(version=5, current_key=(120, 5))
+    app.preview_mode = type("Mode", (), {"get": lambda self: "RESULT"})()
+    app.jobs.put(("preview_error", (90, 4), "old video failed"))
+
+    app._poll_jobs()
+
+    assert app._smart_cache == {}
+
+
+def test_smart_preview_error_is_shown_only_for_current_result_frame():
+    app = make_poll_app(version=5, current_key=(120, 5))
+    app.preview_mode = type("Mode", (), {"get": lambda self: "RESULT"})()
+    statuses = []
+    app.set_status = statuses.append
+    app.jobs.put(("preview_error", (120, 5), "decoder failed"))
+
+    app._poll_jobs()
+
+    assert statuses == ["Preview error: decoder failed"]
