@@ -2343,7 +2343,7 @@ def test_lama_inpainter_only_replaces_pixels_inside_original_mask():
             assert feeds["mask"].shape == (1, 1, 512, 512)
             assert feeds["mask"].max() == 1.0
             # A synthetic generated patch, independent of the source image.
-            return [np.full((1, 3, 512, 512), 0.75, dtype=np.float32)]
+            return [np.full((1, 3, 512, 512), 192.0, dtype=np.float32)]
 
     inpainter = LamaInpainter.__new__(LamaInpainter)
     inpainter.sess = FakeSession()
