@@ -128,16 +128,19 @@ def _ffprobe_streams(path: str) -> list[dict]:
 
 def probe(path: str) -> VideoInfo:
     cap = cv2.VideoCapture(path)
-    if not cap.isOpened():
-        raise ValueError(f"Could not open video: {path}")
-    ok, frame = cap.read()
-    if not ok:
-        raise ValueError(f"Could not read frames from: {path}")
-    # Use the decoded frame's shape: it already has phone rotation applied.
-    height, width = frame.shape[:2]
-    fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
-    count = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
-    cap.release()
+    try:
+        if not cap.isOpened():
+            raise ValueError(f"Could not open video: {path}")
+        ok, frame = cap.read()
+        if not ok:
+            raise ValueError(f"Could not read frames from: {path}")
+        # Use the decoded frame's shape: it already has phone rotation applied.
+        height, width = frame.shape[:2]
+        fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
+        count = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+    finally:
+        # OpenCV owns native decoder resources even when probing fails early.
+        cap.release()
 
     fps_str = str(Fraction(fps).limit_denominator(1001))
     # Without ffprobe we can't see the audio track; "unknown" makes the writer map it optionally.
@@ -169,6 +172,10 @@ class FrameReader:
     def __init__(self, info: VideoInfo):
         self.info = info
         self.cap = cv2.VideoCapture(info.path)
+        self._closed = False
+        if not self.cap.isOpened():
+            self.close()
+            raise ValueError(f"Could not open video: {info.path}")
 
     def frame_at(self, t: float) -> np.ndarray | None:
         idx = max(0, min(self.info.frame_count - 1, int(round(t * self.info.fps))))
@@ -180,7 +187,9 @@ class FrameReader:
         return frame if ok else None
 
     def close(self):
-        self.cap.release()
+        if not self._closed:
+            self.cap.release()
+            self._closed = True
 
 
 def sample_frames(info: VideoInfo, count: int = 32, start: float | None = None,
@@ -194,12 +203,14 @@ def sample_frames(info: VideoInfo, count: int = 32, start: float | None = None,
         t0, t1 = 0.0, info.duration
     reader = FrameReader(info)
     times, frames = [], []
-    for t in np.linspace(t0, max(t0, t1 - 1.0 / info.fps), count):
-        f = reader.frame_at(float(t))
-        if f is not None and f.shape[:2] == (info.height, info.width):
-            times.append(float(t))
-            frames.append(f)
-    reader.close()
+    try:
+        for t in np.linspace(t0, max(t0, t1 - 1.0 / info.fps), count):
+            f = reader.frame_at(float(t))
+            if f is not None and f.shape[:2] == (info.height, info.width):
+                times.append(float(t))
+                frames.append(f)
+    finally:
+        reader.close()
     return times, frames
 
 
