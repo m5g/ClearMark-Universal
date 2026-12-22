@@ -1133,3 +1133,14 @@ The current LaMa implementation uses ONNX Runtime with CPUExecutionProvider. CUD
 5. Return to end-to-end visual validation: mask boundary quality first, then LaMa vs SmartRemover and temporal consistency on representative Full-HD clips.
 
 These priorities do not replace the existing Multi-Mask, temporal source-safety, audio-preserving export, or target-size requirements. They are the next concrete product-facing work, and should prevent further drift into repeated infrastructure-only audits.
+
+## 2026-12-23 — Mask-boundary scope clarification
+
+The user clarified that a full contour editor, brush-based mask painting, or vector boundary editor is **not required**. The user supplies the mask boundary (custom PNG/RGBA mask or the existing region workflow). Remaining work is strictly to control the processing of that boundary:
+
+- Grow / Expand to include semi-transparent logo fringes.
+- Shrink / Contract as a separate reversible geometric control.
+- Feather as a separate final blend/transition control; it must not replace Grow.
+- Preview the effective mask produced by these controls while preserving the original user mask.
+
+The existing arbitrary PNG mask import, multi-mask intervals, and global Grow control remain in place. The MASK OVERLAY currently shows the stored mask rather than the fully transformed effective mask. Implement and test the boundary controls in both Smart and Fast removal paths, keeping the hard effective mask for temporal source exclusion and inpainting coverage. No freehand brush or full contour editor is in scope. See `docs/archive/2026-12-23-MASK-BOUNDARY-SCOPE-CLARIFICATION.md`.
