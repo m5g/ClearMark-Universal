@@ -23,6 +23,18 @@ import numpy as np
 from .ai_fill import MODEL_PATH, MODEL_SIZE, LamaInpainter, available_execution_providers, model_available
 
 
+def normalize_mask(mask_image: np.ndarray) -> np.ndarray:
+    """Apply the same grayscale and RGBA-alpha semantics as the GUI PNG mask importer."""
+    if mask_image.ndim == 2:
+        gray = mask_image
+    elif mask_image.ndim == 3 and mask_image.shape[2] in (3, 4):
+        gray = cv2.cvtColor(mask_image[:, :, :3], cv2.COLOR_BGR2GRAY)
+        if mask_image.shape[2] == 4:
+            gray = (gray.astype(np.uint16) * mask_image[:, :, 3].astype(np.uint16) // 255).astype(np.uint8)
+    else:
+        raise ValueError('Mask must be grayscale, RGB, or RGBA.')
+    return np.where(gray > 127, 255, 0).astype(np.uint8)
+
 def compare_images(reference: np.ndarray, candidate: np.ndarray) -> dict:
     if reference.shape != candidate.shape:
         raise ValueError(f'Image dimensions differ: {reference.shape} vs {candidate.shape}')
@@ -105,16 +117,15 @@ def main(argv=None) -> int:
     if mask_image is None:
         print(f'Could not read mask image: {args.mask}', file=sys.stderr)
         return 2
-    if mask_image.ndim == 3:
-        if mask_image.shape[2] == 4:
-            mask_image = mask_image[:, :, 3]
-        else:
-            mask_image = cv2.cvtColor(mask_image[:, :, :3], cv2.COLOR_BGR2GRAY)
-    if mask_image.shape != image.shape[:2]:
-        print(f'Mask dimensions {mask_image.shape[::-1]} do not match frame {image.shape[1]}x{image.shape[0]}',
+    try:
+        mask = normalize_mask(mask_image)
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    if mask.shape != image.shape[:2]:
+        print(f'Mask dimensions {mask.shape[::-1]} do not match frame {image.shape[1]}x{image.shape[0]}',
               file=sys.stderr)
         return 2
-    mask = np.where(mask_image > 127, 255, 0).astype(np.uint8)
     if not np.any(mask):
         print('The mask is empty; white pixels must identify the area to inpaint.', file=sys.stderr)
         return 2

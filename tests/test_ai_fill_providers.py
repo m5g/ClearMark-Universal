@@ -142,3 +142,16 @@ def test_compare_images_reports_numeric_difference():
     assert result['identical'] is False
     assert result['psnr_db'] is not None
     assert result['max_absolute_difference'] == 10
+
+def test_benchmark_mask_normalization_matches_rgba_import_semantics():
+    import numpy as np
+    from vwstudio.benchmark_ai import normalize_mask
+
+    rgba = np.zeros((1, 3, 4), dtype=np.uint8)
+    rgba[0, 0, :3] = 255  # opaque white: remove
+    rgba[0, 0, 3] = 255
+    rgba[0, 1, :3] = 255  # half-alpha white: below binary threshold after alpha
+    rgba[0, 1, 3] = 127
+    rgba[0, 2, :3] = 0  # opaque black: preserve
+    rgba[0, 2, 3] = 255
+    assert normalize_mask(rgba).tolist() == [[255, 0, 0]]
