@@ -2402,6 +2402,16 @@ def test_feather_alpha_is_soft_inside_hard_mask_and_zero_outside():
     assert np.all((alpha >= 0) & (alpha <= 1))
 
 
+def test_feather_alpha_handles_tight_all_filled_mask_bounds():
+    from vwstudio.logo_removal import feather_alpha
+
+    mask = np.full((21, 21), 255, np.uint8)
+    alpha = feather_alpha(mask, 5)
+
+    assert 0 < alpha[0, 10] < 1
+    assert alpha[10, 10] == 1
+
+
 def test_logo_remover_feather_blends_edge_but_preserves_outside(monkeypatch):
     from vwstudio.logo_removal import LogoRemover
 
