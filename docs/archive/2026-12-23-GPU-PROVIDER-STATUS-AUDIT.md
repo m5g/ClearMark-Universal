@@ -32,3 +32,18 @@ The roadmap statement that CUDA/DirectML selection “has not yet been implement
 4. Keep CPU fallback reliable.
 
 No measured acceleration or real-GPU inference success is claimed by this audit.
+
+
+## Windows validation result for the mask-boundary changes
+The corrected code commit `c74eba645ae6aa919dc0c85c77d19ed5a56a661c` has a successful GitHub Actions run:
+- Run: `51167381664`
+- Job: `Test (Windows x64, Python 3.12)`
+- Byte-compile: passed.
+- CLI smoke test: passed.
+- Pytest: **183 passed, 1 skipped**, 48.98 seconds.
+- The skipped test is the incompatible PCM-to-AAC integration case; it is not counted as a pass.
+- Real FFmpeg two-pass smoke tests passed for x264 and x265.
+- Real target-size export matrix passed for x264/x265 with AAC and PCM sources across short and longer synthetic fixtures.
+- The Grow/Shrink/Feather regression tests all passed.
+
+This validates the code at commit `c74eba64` on Windows x64 / Python 3.12. It does not validate later documentation-only commits, real broadcast footage, or actual CUDA/DirectML inference with the LaMa weights.
