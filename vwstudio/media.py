@@ -178,6 +178,8 @@ class FrameReader:
             raise ValueError(f"Could not open video: {info.path}")
 
     def frame_at(self, t: float) -> np.ndarray | None:
+        if self._closed:
+            raise RuntimeError("Cannot read from a closed FrameReader")
         idx = max(0, min(self.info.frame_count - 1, int(round(t * self.info.fps))))
         self.cap.set(cv2.CAP_PROP_POS_FRAMES, idx)
         ok, frame = self.cap.read()

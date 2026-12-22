@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 import queue
+from collections import OrderedDict
 import subprocess
 import sys
 import threading
@@ -31,6 +32,7 @@ VIDEO_TYPES = [("Videos", "*.mp4 *.mov *.mkv *.avi *.webm *.m4v *.3gp *.wmv"), (
 IMAGE_TYPES = [("Images", "*.png *.webp *.jpg *.jpeg"), ("All files", "*.*")]
 FONT_TYPES = [("Fonts", "*.ttf *.otf *.ttc"), ("All files", "*.*")]
 REMOVE_COLOR = "#ff4d4d"
+SMART_PREVIEW_CACHE_MAX_BYTES = 256 * 1024 * 1024
 SELECT_COLOR = "#ffd400"
 
 
@@ -67,7 +69,8 @@ class App(tk.Tk):
         self._processor = None
         self._fast_processor = None
         self._version = 0                 # bumps whenever removal/watermark settings change
-        self._smart_cache: dict = {}      # (frame index, version) -> best-quality preview frame
+        self._smart_cache: OrderedDict = OrderedDict()  # (frame index, version) -> best-quality preview frame
+        self._smart_cache_bytes = 0
         self._smart_lock = threading.Lock()
         self._smart_running = False
         self._smart_pending = None
@@ -556,8 +559,35 @@ class App(tk.Tk):
     def _clear_smart_preview_cache(self):
         """Drop cached and queued previews from the previous settings/video generation."""
         self._smart_cache.clear()
+        self._smart_cache_bytes = 0
         with self._smart_lock:
             self._smart_pending = None
+
+    def _cache_smart_preview(self, key, image):
+        """Insert a preview into a byte-bounded LRU cache on the Tk thread."""
+        if not isinstance(self._smart_cache, OrderedDict):
+            self._smart_cache = OrderedDict(self._smart_cache)
+            self._smart_cache_bytes = sum(
+                int(getattr(value, "nbytes", 0)) for value in self._smart_cache.values()
+            )
+        size = int(getattr(image, "nbytes", 0))
+        if size <= 0 or size > SMART_PREVIEW_CACHE_MAX_BYTES:
+            return
+        previous = self._smart_cache.pop(key, None)
+        if previous is not None:
+            self._smart_cache_bytes -= int(getattr(previous, "nbytes", 0))
+        self._smart_cache[key] = image
+        self._smart_cache_bytes += size
+        while self._smart_cache and self._smart_cache_bytes > SMART_PREVIEW_CACHE_MAX_BYTES:
+            _, evicted = self._smart_cache.popitem(last=False)
+            self._smart_cache_bytes -= int(getattr(evicted, "nbytes", 0))
+
+    def _get_cached_smart_preview(self, key):
+        """Return a cached image and mark it recently used."""
+        image = self._smart_cache.get(key)
+        if image is not None and isinstance(self._smart_cache, OrderedDict):
+            self._smart_cache.move_to_end(key)
+        return image
 
     def _invalidate(self):
         self._processor = self._fast_processor = None
@@ -743,9 +773,7 @@ class App(tk.Tk):
                     # A worker may finish after a video switch or settings change.
                     # Never let results from an older generation repopulate the cache.
                     if key[1] == self._version:
-                        self._smart_cache[key] = img
-                        while len(self._smart_cache) > 24:
-                            self._smart_cache.pop(next(iter(self._smart_cache)))
+                        self._cache_smart_preview(key, img)
                         if key == self._preview_key() and self.preview_mode.get() == "RESULT":
                             self.schedule_refresh(0)
                             if not self.busy:
@@ -950,8 +978,9 @@ class App(tk.Tk):
                 proc = self.processor()
                 if proc.smart:
                     key = self._preview_key()
-                    if key in self._smart_cache:
-                        img = self._smart_cache[key].copy()
+                    cached = self._get_cached_smart_preview(key)
+                    if cached is not None:
+                        img = cached.copy()
                         label = "RESULT (best)"
                     else:
                         img = self.fast_processor().process(img, self.t)

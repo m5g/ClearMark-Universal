@@ -2223,3 +2223,33 @@ def test_render_thumbnail_closes_reader_when_frame_read_raises(monkeypatch, tmp_
     with pytest.raises(RuntimeError, match="synthetic thumbnail decode failure"):
         pipeline.render_thumbnail(info, processor, 0.5, ThumbnailSettings())
     assert state["closed"]
+
+
+
+def test_frame_reader_rejects_reads_after_close(monkeypatch, tmp_path):
+    import vwstudio.media as media
+
+    class FakeCapture:
+        released = False
+
+        def isOpened(self):
+            return True
+
+        def release(self):
+            self.released = True
+
+        def set(self, *_args):
+            pytest.fail("closed reader must not seek")
+
+        def read(self):
+            pytest.fail("closed reader must not decode")
+
+    capture = FakeCapture()
+    monkeypatch.setattr(media.cv2, "VideoCapture", lambda _path: capture)
+    info = VideoInfo(str(tmp_path / "source.mp4"), W, H, FPS, str(FPS), N, N / FPS, None)
+    reader = media.FrameReader(info)
+    reader.close()
+    reader.close()
+    assert capture.released
+    with pytest.raises(RuntimeError, match="closed FrameReader"):
+        reader.frame_at(0.0)

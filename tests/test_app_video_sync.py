@@ -51,13 +51,15 @@ def test_manual_seek_invalidates_pending_slider_callback():
 
 def make_poll_app(version, current_key):
     import queue
+    from collections import OrderedDict
 
     app = app_module.App.__new__(app_module.App)
     app._closing = False
     app.jobs = queue.Queue()
     app._version = version
     app._preview_key = lambda: current_key
-    app._smart_cache = {}
+    app._smart_cache = OrderedDict()
+    app._smart_cache_bytes = 0
     app.busy = False
     app.schedule_refresh = lambda _delay: pytest.fail("stale preview must not refresh the canvas")
     app.set_status = lambda _text: pytest.fail("stale preview must not update status")
@@ -263,3 +265,57 @@ def test_smart_preview_error_is_shown_only_for_current_result_frame():
     app._poll_jobs()
 
     assert statuses == ["Preview error: decoder failed"]
+
+
+
+def test_smart_preview_cache_evicts_oldest_entries_by_memory_budget():
+    from collections import OrderedDict
+
+    app = app_module.App.__new__(app_module.App)
+    app._smart_cache = OrderedDict()
+    app._smart_cache_bytes = 0
+    budget = app_module.SMART_PREVIEW_CACHE_MAX_BYTES
+
+    class Image:
+        def __init__(self, size):
+            self.nbytes = size
+
+    each = budget // 2
+    app._cache_smart_preview((1, 1), Image(each))
+    app._cache_smart_preview((2, 1), Image(each))
+    app._get_cached_smart_preview((1, 1))
+    app._cache_smart_preview((3, 1), Image(each))
+    assert list(app._smart_cache) == [(1, 1), (3, 1)]
+    assert app._smart_cache_bytes == each * 2
+
+
+def test_smart_preview_cache_replacement_updates_byte_accounting():
+    from collections import OrderedDict
+
+    app = app_module.App.__new__(app_module.App)
+    app._smart_cache = OrderedDict()
+    app._smart_cache_bytes = 0
+
+    class Image:
+        def __init__(self, size):
+            self.nbytes = size
+
+    app._cache_smart_preview((1, 1), Image(100))
+    app._cache_smart_preview((1, 1), Image(250))
+    assert app._smart_cache_bytes == 250
+    assert app._smart_cache[(1, 1)].nbytes == 250
+
+
+def test_smart_preview_cache_does_not_store_single_frame_larger_than_budget():
+    from collections import OrderedDict
+
+    app = app_module.App.__new__(app_module.App)
+    app._smart_cache = OrderedDict()
+    app._smart_cache_bytes = 0
+
+    class Image:
+        nbytes = app_module.SMART_PREVIEW_CACHE_MAX_BYTES + 1
+
+    app._cache_smart_preview((1, 1), Image())
+    assert not app._smart_cache
+    assert app._smart_cache_bytes == 0
