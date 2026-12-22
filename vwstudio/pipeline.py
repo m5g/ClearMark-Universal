@@ -93,8 +93,10 @@ class Processor:
 
 def render_thumbnail(info: VideoInfo, processor: Processor, t: float, settings: ThumbnailSettings):
     reader = FrameReader(info)
-    frame = reader.frame_at(t)
-    reader.close()
+    try:
+        frame = reader.frame_at(t)
+    finally:
+        reader.close()
     if frame is None:
         raise RuntimeError(f"Could not read the frame at {t:.2f}s")
     frame = processor.process(frame, t, with_watermark=settings.include_watermark)
