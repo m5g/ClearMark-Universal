@@ -67,3 +67,23 @@ Not yet verified:
 - CUDA EP documentation: https://onnxruntime.ai/docs/execution-providers/CUDA-ExecutionProvider.html
 - ONNX Runtime installation documentation: https://onnxruntime.ai/docs/install/
 - Official ONNX Runtime source DLL mapping: https://github.com/microsoft/onnxruntime/blob/main/onnxruntime/__init__.py
+
+
+## Follow-up — Windows CPython 3.13 wheel-tag query
+
+The owner ran the read-only pip index query with explicit target filters:
+
+- Python version: 3.13
+- Implementation: CPython (cp)
+- ABI: cp313
+- Platform: win_amd64
+- Binary distributions only (--only-binary=:all:)
+
+The configured Microsoft CUDA 13 package index returned:
+
+    onnxruntime-ep-cuda13 (0.4.0)
+    Available versions: 0.4.0, 0.3.0, 0.2.0
+
+**Updated interpretation:** pip's target-tag filtering found a binary candidate for CPython 3.13 / Windows x64, so the earlier wheel-tag uncertainty is substantially reduced. This is stronger evidence than an unfiltered version listing. It still does not prove installation, native DLL loading, plugin registration, device enumeration, or successful LaMa inference. No wheel was installed or downloaded by this query.
+
+**Next read-only check:** inspect package metadata / wheel requirements and determine the exact CUDA plugin runtime DLL loading expectations. Installation remains blocked pending explicit owner approval.
