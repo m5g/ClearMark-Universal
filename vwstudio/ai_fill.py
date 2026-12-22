@@ -24,9 +24,9 @@ def available_execution_providers() -> tuple[str, ...]:
     return tuple(provider for provider in PROVIDER_PRIORITY if provider in installed)
 
 
-def active_execution_provider(path: str = MODEL_PATH) -> str | None:
+def active_execution_provider(path: str = MODEL_PATH, provider: str | None = None) -> str | None:
     """Return the provider recorded by an already-created LaMa session, without loading it."""
-    key = os.path.abspath(path)
+    key = (os.path.abspath(path), provider or "auto")
     with LamaInpainter._lock:
         session_info = LamaInpainter._sessions.get(key)
         return session_info[1] if session_info is not None else None
@@ -71,7 +71,7 @@ class LamaInpainter:
 
     SIZE = 512
     _lock = threading.Lock()
-    _sessions: dict[str, tuple[object, str]] = {}
+    _sessions: dict[tuple[str, str], tuple[object, str]] = {}
 
     @staticmethod
     def _session_options(ort, provider: str):
@@ -87,14 +87,20 @@ class LamaInpainter:
         return opts
 
     @classmethod
-    def _load_session(cls, path: str):
+    def _load_session(cls, path: str, preferred_provider: str | None = None):
         import onnxruntime as ort
 
         available = available_execution_providers()
         if not available:
             raise RuntimeError("ONNX Runtime has no usable execution provider installed.")
+        if preferred_provider is not None:
+            if preferred_provider not in available:
+                raise RuntimeError(f"Requested ONNX Runtime provider is not installed: {preferred_provider}")
+            candidates = (preferred_provider,)
+        else:
+            candidates = available
         errors = []
-        for provider in available:
+        for provider in candidates:
             chain = [provider]
             if provider != "CPUExecutionProvider" and "CPUExecutionProvider" in available:
                 chain.append("CPUExecutionProvider")
@@ -109,11 +115,13 @@ class LamaInpainter:
                 errors.append(f"{provider}: {exc}")
         raise RuntimeError("Could not initialize LaMa ONNX Runtime. " + " | ".join(errors))
 
-    def __init__(self, path: str = MODEL_PATH):
-        key = os.path.abspath(path)
-        with LamaInpainter._lock:  # one shared session: loading takes a few seconds and ~1 GB RAM
+    def __init__(self, path: str = MODEL_PATH, provider: str | None = None):
+        path_key = os.path.abspath(path)
+        provider_key = provider or "auto"
+        key = (path_key, provider_key)
+        with LamaInpainter._lock:  # one shared session per model/provider selection
             if key not in LamaInpainter._sessions:
-                LamaInpainter._sessions[key] = LamaInpainter._load_session(key)
+                LamaInpainter._sessions[key] = LamaInpainter._load_session(path_key, provider)
             self.sess, self.provider = LamaInpainter._sessions[key]
         self.in_img, self.in_mask = (i.name for i in self.sess.get_inputs())
 
