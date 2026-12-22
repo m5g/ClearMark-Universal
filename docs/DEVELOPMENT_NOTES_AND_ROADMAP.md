@@ -998,3 +998,20 @@ GUI worker startup follow-up: `run_bg()` now restores UI/cancellation state and 
 ## 2026-12-22 — GUI thread ownership audit
 
 The worker call-site review confirmed that ordinary job completion/progress/status, dialogs, and widget updates are routed through the Tk-main-thread queue poller. The smart-preview worker now retains its thread handle for shutdown and handles thread-start failure. Thumbnail workers use immutable snapshots/local timestamps and return `(image, timestamp)` rather than mutating `App.best_time`; UI callbacks apply the timestamp on the main thread. Regression tests cover worker state isolation and preview thread lifecycle. Details: `docs/archive/2026-12-22-GUI-THREAD-OWNERSHIP-AUDIT.md`. Windows x64 / Python 3.12 CI passed (Run 201): **145 passed, 1 skipped in 34.01 seconds**; byte-compile and CLI smoke tests passed. Interactive GUI testing remains outstanding.
+
+
+## 2026-12-22 — Video seek and reader synchronization audit
+
+A focused review of the Tk video navigation path identified a stale-callback race: cancelling a debounced slider seek does not guarantee Tk has not already begun dispatching that callback. An older callback could therefore seek to an obsolete timestamp after a newer slider movement or a video switch.
+
+Changes on the private working branch:
+
+- Added a monotonically increasing seek generation. Every new slider request, direct seek, and video switch invalidates earlier callbacks.
+- Debounced callbacks carry their generation and return without touching the reader if they are stale.
+- Direct seeks invalidate pending slider work before accessing the reader.
+- Opening a replacement video now constructs and validates its new FrameReader before closing/swapping the existing reader. If construction fails, the current video remains active. Reader close failure is reported and the new reader is closed rather than leaving info and reader out of sync.
+- Added tests/test_app_video_sync.py for stale callback rejection, current callback dispatch, and direct-seek invalidation.
+
+Commits: 92f6fac (seek guard), 44a2d80 (tests), f528e99 (safe reader swap).
+
+Validation status: tests have been added but have NOT yet been executed. The next meaningful gate is the Windows x64 / Python 3.12 workflow. Static review confirms that main-reader seeking remains on the Tk thread; background smart preview uses its own processing path and publishes results through the queue, while preview keys include the video/settings generation so stale results are not displayed. Interactive GUI stress testing (rapid slider scrubbing, stepping, switching videos, and toggling RESULT) remains outstanding.
