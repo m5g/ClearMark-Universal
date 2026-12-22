@@ -35,6 +35,7 @@ def normalize_mask(mask_image: np.ndarray) -> np.ndarray:
         raise ValueError('Mask must be grayscale, RGB, or RGBA.')
     return np.where(gray > 127, 255, 0).astype(np.uint8)
 
+
 def compare_images(reference: np.ndarray, candidate: np.ndarray) -> dict:
     if reference.shape != candidate.shape:
         raise ValueError(f'Image dimensions differ: {reference.shape} vs {candidate.shape}')
