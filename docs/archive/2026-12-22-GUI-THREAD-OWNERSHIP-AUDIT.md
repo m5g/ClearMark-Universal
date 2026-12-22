@@ -26,7 +26,7 @@ Added to `tests/test_app_lifecycle.py`. The suite also retains coverage for ordi
 
 ## Validation status
 
-Code and tests are committed to the private working branch. Windows x64 / Python 3.12 CI verification is pending. Interactive GUI testing remains outstanding; no claim is made that the complete Tk application was launched in this environment.
+Code and tests are committed to the private working branch. Windows x64 / Python 3.12 CI passed on Run 201 (commit `a81cececb682df6861c4bbe55e62ec83df6c27af`): byte-compile passed, CLI smoke test passed, and pytest reported **145 passed, 1 skipped in 34.01 seconds**. The one skip remains the ffprobe-dependent PCM integration test. Interactive GUI testing remains outstanding. Interactive GUI testing remains outstanding; no claim is made that the complete Tk application was launched in this environment.
 
 ## Boundaries
 
