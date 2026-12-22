@@ -718,13 +718,16 @@ class App(tk.Tk):
                     continue
                 if kind == "preview":
                     key, img = item[1], item[2]
-                    self._smart_cache[key] = img
-                    while len(self._smart_cache) > 24:
-                        self._smart_cache.pop(next(iter(self._smart_cache)))
-                    if key == self._preview_key():
-                        self.schedule_refresh(0)
-                        if not self.busy:
-                            self.set_status("Showing the best-quality result for this frame.")
+                    # A worker may finish after a video switch or settings change.
+                    # Never let results from an older generation repopulate the cache.
+                    if key[1] == self._version:
+                        self._smart_cache[key] = img
+                        while len(self._smart_cache) > 24:
+                            self._smart_cache.pop(next(iter(self._smart_cache)))
+                        if key == self._preview_key():
+                            self.schedule_refresh(0)
+                            if not self.busy:
+                                self.set_status("Showing the best-quality result for this frame.")
                     continue
                 self.busy = False
                 self.config(cursor="")
