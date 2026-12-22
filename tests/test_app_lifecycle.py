@@ -1,0 +1,129 @@
+"""GUI background-worker shutdown regression tests."""
+
+import queue
+import threading
+
+import app as app_module
+
+
+class FakeWorker:
+    def __init__(self, alive=True):
+        self.alive = alive
+
+    def is_alive(self):
+        return self.alive
+
+
+def make_app():
+    app = app_module.App.__new__(app_module.App)
+    app._closing = False
+    app._smart_lock = threading.Lock()
+    app._smart_running = False
+    app._smart_pending = None
+    app._worker_thread = None
+    app.reader = None
+    return app
+
+
+def test_close_waits_for_non_cancellable_worker_without_timeout():
+    app = make_app()
+    worker = FakeWorker(alive=True)
+    scheduled = []
+    destroyed = []
+    app._worker_thread = worker
+    app.after = lambda delay, callback: scheduled.append((delay, callback))
+    app.destroy = lambda: destroyed.append(True)
+
+    app._close_when_idle()
+
+    assert scheduled and scheduled[0][0] == 100
+    assert not destroyed
+
+    worker.alive = False
+    scheduled.pop(0)[1]()
+
+    assert destroyed == [True]
+
+
+def test_close_waits_for_smart_preview_worker():
+    app = make_app()
+    scheduled = []
+    destroyed = []
+    app._smart_running = True
+    app.after = lambda delay, callback: scheduled.append(callback)
+    app.destroy = lambda: destroyed.append(True)
+
+    app._close_when_idle()
+
+    assert scheduled
+    assert not destroyed
+
+    with app._smart_lock:
+        app._smart_running = False
+    scheduled.pop(0)()
+
+    assert destroyed == [True]
+
+
+def test_on_close_prompts_before_waiting_for_non_cancellable_task(monkeypatch):
+    app = make_app()
+    app.busy = True
+    app.cancel_evt = None
+    app._smart_pending = ("pending",)
+    saved = []
+    waiting = []
+    answers = []
+    monkeypatch.setattr(app_module.messagebox, "askyesno",
+                        lambda *args, **kwargs: answers.append(args[0]) or True)
+    app.save_all_settings = lambda: saved.append(True)
+    app.set_status = lambda _text: None
+    app._close_when_idle = lambda: waiting.append(True)
+
+    app.on_close()
+
+    assert answers == ["Background task running"]
+    assert app._closing
+    assert app._smart_pending is None
+    assert saved == [True]
+    assert waiting == [True]
+
+
+def test_on_close_signals_cancellation_before_waiting(monkeypatch):
+    app = make_app()
+    app.busy = True
+    app.cancel_evt = threading.Event()
+    monkeypatch.setattr(app_module.messagebox, "askyesno", lambda *args, **kwargs: True)
+    app.save_all_settings = lambda: None
+    app.set_status = lambda _text: None
+    app._close_when_idle = lambda: None
+
+    app.on_close()
+
+    assert app.cancel_evt.is_set()
+    assert app._closing
+
+
+def test_run_bg_keeps_a_handle_to_the_worker_thread():
+    app = make_app()
+    app.busy = False
+    app.jobs = queue.Queue()
+    app.cancel_btn = type("Button", (), {"config": lambda self, **kwargs: None})()
+    app.config = lambda **kwargs: None
+    app.set_status = lambda _text: None
+    app.cancel_evt = None
+
+    app.run_bg("Synthetic task", lambda: "finished")
+
+    worker = app._worker_thread
+    assert worker is not None
+    worker.join(timeout=2)
+    assert not worker.is_alive()
+    assert app.jobs.get_nowait() == ("done", None, "finished")
+
+
+def test_run_bg_does_not_start_new_work_during_shutdown():
+    app = make_app()
+    app._closing = True
+    app.busy = False
+    app.run_bg("Late task", lambda: True)
+    assert app._worker_thread is None
