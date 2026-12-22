@@ -29,3 +29,8 @@ Windows Run #219 on commit b4b380b7a0c4c59d74f6111390094551e043b62f reported 1 f
 ## Final validation
 
 Windows x64 / Python 3.12 Run #220 on commit 7a72a9405ec01da6ad8bf505561508657a426782 passed: 165 passed, 1 skipped in 35.78 seconds. Byte-compile and CLI smoke passed. The single skip is the known ffprobe-dependent PCM integration test unavailable in the runner image; PCM-to-AAC behavior remains covered by the separate real-encoder matrix. The preview cache tests and both synthetic 8K sampling-budget tests passed. This is automated Windows CI validation; it is not an interactive GUI test or a real 8K video stress benchmark.
+
+
+## Scope clarification
+
+The product workflow is now explicitly scoped to source footage up to Full HD (1920×1080). 4K/8K optimization is not a product requirement. The sample-frame memory-budget fix remains a defensive guard, but should not drive further 4K/8K-specific engineering. No automatic downscaling or hard rejection of larger inputs is specified by this decision.

@@ -1072,3 +1072,8 @@ Follow-up validation note: Windows Run #219 on commit b4b380b7a0c4c59d74f6111390
 
 
 Final validation: Windows x64 / Python 3.12 Run #220 on commit 7a72a9405ec01da6ad8bf505561508657a426782 passed: **165 passed, 1 skipped in 35.78 seconds**. Byte-compile and CLI smoke passed. The one skip is the known ffprobe-dependent PCM integration test unavailable in the runner image. The corrected image-cache fixtures, LRU accounting tests, and both 8K sample-budget tests passed. No interactive GUI or real 8K stress test was performed.
+
+
+## Product scope clarification — source resolution
+
+The intended source footage for logo removal is Full HD maximum (1920×1080). 4K/8K source support and optimization are out of scope for this workflow. Prioritize robust, predictable processing and memory use for Full HD material. This is a workflow scope decision, not yet an implementation rule: do not silently downscale or reject higher-resolution input until an explicit product/UI decision is made.
