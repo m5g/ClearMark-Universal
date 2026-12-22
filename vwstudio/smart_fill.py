@@ -11,7 +11,7 @@ from __future__ import annotations
 import cv2
 import numpy as np
 
-from .logo_removal import LogoRegion, _disk, frame_mask, prepare_region
+from .logo_removal import LogoRegion, _disk, feather_alpha, frame_mask, prepare_region
 
 LOOKAHEAD = 40          # frames before/after the current one used as background sources
 MAX_ALIGN_ERR = 9.0     # mean abs difference (0-255) for consecutive frames to count as one shot
@@ -90,9 +90,11 @@ def _sources(idx: int, lo: int, hi: int) -> list[int]:
 class _Track:
     """Everything needed to clean one logo region across a video."""
 
-    def __init__(self, region: LogoRegion, width: int, height: int, expand: int):
-        margin = int(max(48, max(region.w, region.h)))  # room to find scenery that slid under the logo
-        self.p = prepare_region(region, width, height, expand, margin)
+    def __init__(self, region: LogoRegion, width: int, height: int, expand: int,
+                 shrink: int = 0, feather: int = 0):
+        margin = int(max(48, max(region.w, region.h)) + feather)
+        self.p = prepare_region(region, width, height, expand, margin, shrink)
+        self.feather = max(0, int(feather))
         self.region = self.p["region"]
         self.crops: dict[int, np.ndarray] = {}
         self.grays: dict[int, np.ndarray] = {}
@@ -281,7 +283,13 @@ class _Track:
         # Only write pixels owned by this track. This prevents a later, overlapping
         # track from restoring its original ROI over pixels already cleaned by an earlier one.
         target = frame[y0:y1, x0:x1]
-        target[hole] = out[hole]
+        alpha = feather_alpha(hole_u8, self.feather)
+        if self.feather:
+            blend = alpha[..., None]
+            mixed = target.astype(np.float32) * (1.0 - blend) + out.astype(np.float32) * blend
+            target[hole] = np.clip(mixed[hole], 0, 255).astype(np.uint8)
+        else:
+            target[hole] = out[hole]
         return frame
 
 
@@ -289,8 +297,9 @@ class SmartRemover:
     """Streaming remover: push() frames ahead of time, then clean() them in order."""
 
     def __init__(self, regions: list[LogoRegion], expand: int, width: int, height: int,
-                 fps: float, inpainter):
-        self.tracks = [_Track(r, width, height, max(0, int(expand))) for r in regions if r.w > 1 and r.h > 1]
+                 fps: float, inpainter, shrink: int = 0, feather: int = 0):
+        self.tracks = [_Track(r, width, height, max(0, int(expand)), shrink, feather)
+                       for r in regions if r.w > 1 and r.h > 1]
         self.fps = fps
         self.inpainter = inpainter
 
@@ -331,7 +340,8 @@ class SmartRemover:
 
 
 def clean_frame_at(path: str, regions: list[LogoRegion], expand: int, idx: int, fps: float,
-                   frame_count: int, inpainter, window: int = 24) -> np.ndarray | None:
+                   frame_count: int, inpainter, window: int = 24,
+                   shrink: int = 0, feather: int = 0) -> np.ndarray | None:
     """Clean a single frame (for previews/thumbnails) using the frames around it."""
     start, end = max(0, idx - window), min(frame_count - 1, idx + window)
     cap = cv2.VideoCapture(path)
@@ -342,7 +352,7 @@ def clean_frame_at(path: str, regions: list[LogoRegion], expand: int, idx: int, 
         if not ok:
             break
         if remover is None:
-            remover = SmartRemover(regions, expand, f.shape[1], f.shape[0], fps, inpainter)
+            remover = SmartRemover(regions, expand, f.shape[1], f.shape[0], fps, inpainter, shrink, feather)
         remover.push(i, f)
         if i == idx:
             centre = f.copy()
