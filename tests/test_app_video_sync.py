@@ -1,6 +1,7 @@
 """Video seek/preview synchronization regression tests."""
 
 import app as app_module
+import pytest
 
 
 def test_stale_debounced_seek_is_ignored():
@@ -65,8 +66,6 @@ def make_poll_app(version, current_key):
 
 
 def test_smart_preview_from_old_video_generation_is_discarded():
-    import pytest
-
     app = make_poll_app(version=5, current_key=(120, 5))
     app.jobs.put(("preview", (90, 4), "old-video-frame"))
 
