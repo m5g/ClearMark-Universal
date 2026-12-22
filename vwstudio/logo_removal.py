@@ -72,7 +72,12 @@ def feather_alpha(mask: np.ndarray, feather: int = 0) -> np.ndarray:
     hard = (mask > 0).astype(np.uint8)
     if not feather:
         return hard.astype(np.float32)
-    distance = cv2.distanceTransform(hard, cv2.DIST_L2, 3)
+    # Add an explicit zero border: callers may pass a tight bounding-box crop
+    # whose mask is otherwise all-ones, in which case distanceTransform cannot
+    # see the exterior boundary.
+    pad = max(1, int(feather) + 1)
+    padded = cv2.copyMakeBorder(hard, pad, pad, pad, pad, cv2.BORDER_CONSTANT, value=0)
+    distance = cv2.distanceTransform(padded, cv2.DIST_L2, 3)[pad:-pad, pad:-pad]
     x = np.clip(distance / max(1.0, float(feather)), 0.0, 1.0)
     return (x * x * (3.0 - 2.0 * x)).astype(np.float32)
 
