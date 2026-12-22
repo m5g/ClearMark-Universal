@@ -71,6 +71,8 @@ class App(tk.Tk):
         self._smart_lock = threading.Lock()
         self._smart_running = False
         self._smart_pending = None
+        self._worker_thread: threading.Thread | None = None
+        self._closing = False
         self._export_started = 0.0
         self._photo = None
         self._seek_job = None
@@ -599,6 +601,8 @@ class App(tk.Tk):
     def _request_smart_preview(self, key, processor: Processor, frame, t: float):
         """Build the best-quality preview in the background; newer requests replace older ones."""
         with self._smart_lock:
+            if self._closing:
+                return
             self._smart_pending = (key, processor, frame, t)
             if self._smart_running:
                 return
@@ -613,9 +617,12 @@ class App(tk.Tk):
                         return
                 key, proc, frame, t = req
                 try:
-                    self.jobs.put(("preview", key, proc.process(frame, t)))
+                    result = proc.process(frame, t)
+                    if not self._closing:
+                        self.jobs.put(("preview", key, result))
                 except Exception as e:
-                    self.jobs.put(("status", f"Preview error: {e}"))
+                    if not self._closing:
+                        self.jobs.put(("status", f"Preview error: {e}"))
         threading.Thread(target=worker, daemon=True).start()
 
     def _browse_font(self, var):
@@ -641,6 +648,8 @@ class App(tk.Tk):
 
     # ------------------------------------------------------------------ background jobs
     def run_bg(self, label: str, fn, on_done=None, cancellable=False):
+        if self._closing:
+            return
         if self.busy:
             messagebox.showinfo("Please wait", "Another task is still running.", parent=self)
             return
@@ -657,9 +666,12 @@ class App(tk.Tk):
                 self.jobs.put(("cancelled",))
             except Exception as e:  # report to the UI thread
                 self.jobs.put(("error", e, traceback.format_exc()))
-        threading.Thread(target=worker, daemon=True).start()
+        self._worker_thread = threading.Thread(target=worker, daemon=True)
+        self._worker_thread.start()
 
     def _poll_jobs(self):
+        if self._closing:
+            return
         try:
             while True:
                 item = self.jobs.get_nowait()
@@ -704,7 +716,8 @@ class App(tk.Tk):
                     messagebox.showerror("Something went wrong", str(item[1]), parent=self)
         except queue.Empty:
             pass
-        self.after(50, self._poll_jobs)
+        if not self._closing:
+            self.after(50, self._poll_jobs)
 
     def cancel_job(self):
         if self.cancel_evt:
@@ -1313,20 +1326,48 @@ class App(tk.Tk):
             subprocess.Popen(["xdg-open", os.path.dirname(self.last_output)])
 
     def on_close(self):
-        if self.busy and self.cancel_evt is not None:
-            if not messagebox.askyesno("Export running", "An export is still running. Stop it and quit?", parent=self):
+        if self._closing:
+            return
+        if self.busy:
+            if self.cancel_evt is not None:
+                if not messagebox.askyesno(
+                    "Background task running",
+                    "Stop the current task and quit after it has fully stopped?",
+                    parent=self,
+                ):
+                    return
+                self.cancel_evt.set()
+            elif not messagebox.askyesno(
+                "Background task running",
+                "This task cannot be cancelled. Wait for it to finish, then quit?",
+                parent=self,
+            ):
                 return
-            self.cancel_evt.set()
-        self.save_all_settings()
-        self._close_when_idle(60)
 
-    def _close_when_idle(self, tries: int):
-        # Give a cancelled export a moment to stop ffmpeg and delete its partial file.
-        if self.busy and tries > 0:
-            self.after(100, lambda: self._close_when_idle(tries - 1))
+        self._closing = True
+        # Drop queued preview work. An in-progress preview is allowed to finish;
+        # the close check waits for its worker to leave the loop.
+        with self._smart_lock:
+            self._smart_pending = None
+        self.save_all_settings()
+        if self.busy:
+            self.set_status("Waiting for background task to stop...")
+        self._close_when_idle()
+
+    def _close_when_idle(self):
+        # Never destroy Tk while a worker can still be using its state or readers.
+        worker = self._worker_thread
+        if worker is not None and worker.is_alive():
+            self.after(100, self._close_when_idle)
+            return
+        with self._smart_lock:
+            smart_running = self._smart_running
+        if smart_running:
+            self.after(100, self._close_when_idle)
             return
         if self.reader:
             self.reader.close()
+            self.reader = None
         self.destroy()
 
 
