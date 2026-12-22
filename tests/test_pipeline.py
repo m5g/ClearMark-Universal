@@ -2289,3 +2289,22 @@ def test_sample_frames_keeps_one_frame_when_single_frame_exceeds_budget(monkeypa
     info = VideoInfo(str(tmp_path / "8k.mp4"), 7680, 4320, FPS, str(FPS), N, N / FPS, None)
     media.sample_frames(info, count=32, budget_mb=20)
     assert requested == [1]
+
+
+def test_smart_track_retains_only_latest_grayscale_frame(monkeypatch):
+    from vwstudio.smart_fill import _Track
+
+    region = LogoRegion(20, 20, 30, 30)
+    track = _Track(region, W, H, expand=0)
+    calls = []
+    monkeypatch.setattr(track, "_estimate", lambda a, b: calls.append((a, b)) or np.eye(3))
+    frame = np.zeros((H, W, 3), dtype=np.uint8)
+    blocked = np.zeros((H, W), dtype=np.uint8)
+
+    for idx in range(4):
+        track.push(idx, frame)
+        track.set_blocked(idx, blocked)
+        assert list(track.grays) == [idx]
+
+    assert calls == [(0, 1), (1, 2), (2, 3)]
+    assert sorted(track.motion) == [0, 1, 2]

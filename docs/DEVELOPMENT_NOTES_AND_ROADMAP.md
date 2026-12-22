@@ -1077,3 +1077,11 @@ Final validation: Windows x64 / Python 3.12 Run #220 on commit 7a72a9405ec01da6a
 ## Product scope clarification — source resolution
 
 The intended source footage for logo removal is Full HD maximum (1920×1080). 4K/8K source support and optimization are out of scope for this workflow. Prioritize robust, predictable processing and memory use for Full HD material. This is a workflow scope decision, not yet an implementation rule: do not silently downscale or reject higher-resolution input until an explicit product/UI decision is made.
+
+
+### Full-HD processing memory audit (2026-12-23)
+- Product scope is Full HD maximum (1920×1080); 4K/8K optimization is out of scope. Do not reject or auto-downscale larger sources unless separately decided.
+- Reviewed streaming SmartRemover buffering. Each track keeps ROI crops, grayscale frames, per-frame holes and shared blocked masks over the lookahead window. Grayscale images are only needed for adjacent-frame motion estimation.
+- Reduced retained grayscale history to the newest frame: after estimating motion between frames *n-1* and *n*, frame *n-1*'s grayscale buffer is released. Crop/mask history remains because temporal source selection uses it.
+- Regression test verifies that only one grayscale ROI remains buffered while all adjacent motion transforms are still produced.
+- This is a source-level memory optimization plus Windows CI regression coverage, not a measured peak-RAM benchmark. Typical logo ROIs are much smaller than the full frame; oversized masks can still increase memory use.

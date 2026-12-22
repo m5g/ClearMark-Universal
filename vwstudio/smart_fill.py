@@ -113,8 +113,11 @@ class _Track:
         """Store every active mask in this ROI, then estimate motion with logos excluded."""
         x0, y0, x1, y1 = self.p["box"]
         self.blocked[idx] = full_mask[y0:y1, x0:x1] > 0
-        if idx - 1 in self.crops:
+        if idx - 1 in self.grays and idx in self.grays:
             self.motion[idx - 1] = self._estimate(idx - 1, idx)
+            # Motion estimation is adjacent-frame only; retaining older full-ROI
+            # grayscale buffers wastes one byte per pixel for the whole lookahead window.
+            self.grays.pop(idx - 1, None)
 
     def reset_temporal(self):
         """Discard generated background so it cannot leak across inactive intervals."""
