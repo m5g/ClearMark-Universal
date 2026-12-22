@@ -1167,3 +1167,21 @@ This closes a source-level discrepancy; it does not prove pixel-perfect Smart Pr
 ### Windows verification — dynamic mask overlay alignment
 
 Run `51173211165` on commit `0bd6c22b79599b148aa7f1f5156b9233b90cb8ad` passed on Windows x64 / Python 3.12: byte-compile passed, CLI smoke passed, and pytest reported **184 passed, 1 skipped** in 49.05 seconds. The new `test_build_frame_mask_unions_dynamic_masks_and_respects_time_ranges` passed. The one skip remains the ffprobe-dependent PCM integration test. This validates automated behavior only; interactive GUI and real-footage visual acceptance remain outstanding.
+
+
+## 2026-12-23 — Active LaMa session provider in GUI
+
+### Existing work confirmed before implementation
+- Provider priority and fallback were already implemented in `vwstudio/ai_fill.py` (CUDA → DirectML → CPU).
+- `LamaInpainter.provider` already retained the non-CPU provider selected from the created ONNX Runtime session; mocked tests already covered selection and fallback.
+- The missing piece was UI visibility: `app.py` only displayed provider availability before/after model installation, not the provider recorded by the lazily created session.
+
+### Change
+- Added `active_execution_provider(path)` to read the provider recorded for an existing cached LaMa session without triggering model/session initialization.
+- GUI AI status now distinguishes pre-initialization availability from an initialized session and reports `session provider: CUDA`, `DirectML`, or `CPU`.
+- Status refresh is scheduled once per second, independently of the 50 ms job-queue poll, so a session created in a preview/export worker becomes visible without excessive polling.
+- Added a unit test for reading cached provider state and for the not-yet-initialized case.
+
+### Interpretation and limits
+- The displayed provider is the primary provider recorded by `InferenceSession.get_providers()` and stored by `LamaInpainter`; it is not per-operator profiling and does not prove that every graph node executes on the GPU. ONNX Runtime may use CPU fallback for unsupported nodes.
+- No real model-weight inference or GPU performance benchmark is claimed. Next: run repeatable CPU/GPU inference with the actual LaMa weights and record warm-up, steady-state latency, VRAM/RAM, and output consistency.

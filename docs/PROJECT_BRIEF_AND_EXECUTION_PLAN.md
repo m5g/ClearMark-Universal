@@ -65,6 +65,7 @@ This validates that commit, not later documentation-only commits. The result is 
 - No completed interactive GUI validation/stress test.
 - No representative real broadcast-video acceptance test proving perceptual removal quality.
 - No measured peak RAM benchmark on a long Full-HD video.
+- The GUI now reports the provider recorded by the instantiated LaMa ONNX session (or availability before initialization); this is session-level reporting, not per-node execution tracing.
 - No actual LaMa CUDA/DirectML inference benchmark using real model weights; provider-selection tests are mocked.
 - No proven full Preview/Export pixel parity.
 - Synthetic moving-object/source-safety tests are useful regression tests, not guaranteed detection rates on broadcast footage.
@@ -164,4 +165,4 @@ A candidate is only successful if it:
 
 **Not yet proven:** real-footage perceptual quality, interactive GUI behaviour, real CUDA/DirectML acceleration, peak memory on long Full-HD exports, and full preview/export parity.
 
-**Next concrete task:** visually validate the effective-mask overlay and Grow/Shrink/Feather on representative short Full-HD footage. Then expose and benchmark the actual LaMa execution provider. Model research should proceed with ProPainter (video), MAT (image comparison), and PowerPaint (optional) under explicit license and VRAM gates; LaMa remains the baseline.
+**Next concrete task:** visually validate the effective-mask overlay and Grow/Shrink/Feather on representative short Full-HD footage. Then run real LaMa inference on CPU and available GPU providers and record warm-up/steady-state latency, VRAM/RAM, and output consistency. Model research should proceed with ProPainter (video), MAT (image comparison), and PowerPaint (optional) under explicit license and VRAM gates; LaMa remains the baseline.
