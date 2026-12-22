@@ -993,3 +993,8 @@ The GUI close path previously used a fixed six-second wait and did not retain wo
 
 
 GUI worker startup follow-up: `run_bg()` now restores UI/cancellation state and removes its registered handle if `Thread.start()` raises. A regression test covers this rare startup-failure path. Windows x64 / Python 3.12 CI passed (Run 194): **141 passed, 1 skipped in 47.47 seconds**; byte-compile and CLI smoke tests passed.
+
+
+## 2026-12-22 — GUI thread ownership audit
+
+The worker call-site review confirmed that ordinary job completion/progress/status, dialogs, and widget updates are routed through the Tk-main-thread queue poller. The smart-preview worker now retains its thread handle for shutdown and handles thread-start failure. Thumbnail workers use immutable snapshots/local timestamps and return `(image, timestamp)` rather than mutating `App.best_time`; UI callbacks apply the timestamp on the main thread. Regression tests cover worker state isolation and preview thread lifecycle. Details: `docs/archive/2026-12-22-GUI-THREAD-OWNERSHIP-AUDIT.md`. Windows x64 / Python 3.12 CI verification is pending; interactive GUI testing remains outstanding.
