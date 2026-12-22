@@ -54,7 +54,7 @@ This is not a general video editor, a general motion-analysis suite, or a blur t
 The latest relevant Windows x64 / Python 3.12 CI run is Run `51173211165` on commit `0bd6c22b79599b148aa7f1f5156b9233b90cb8ad`:
 - compileall: passed;
 - CLI smoke: passed;
-- pytest: **184 passed, 1 skipped**;
+- pytest: **185 passed, 1 skipped**;
 - real FFmpeg x264/x265 two-pass and target-size integration cases: passed;
 - mask Grow/Shrink/Feather regression tests: passed.
 - The skipped test was an FFmpeg/PCM integration case unavailable in that runner environment.
@@ -66,6 +66,7 @@ This validates that commit, not later documentation-only commits. The result is 
 - No representative real broadcast-video acceptance test proving perceptual removal quality.
 - No measured peak RAM benchmark on a long Full-HD video.
 - The GUI now reports the provider recorded by the instantiated LaMa ONNX session (or availability before initialization); this is session-level reporting, not per-node execution tracing.
+- Windows x64 / Python 3.12 CI on commit `9d97bed` passed: compileall, CLI smoke, **185 passed, 1 skipped**; the new cached-provider status test passed.
 - No actual LaMa CUDA/DirectML inference benchmark using real model weights; provider-selection tests are mocked.
 - No proven full Preview/Export pixel parity.
 - Synthetic moving-object/source-safety tests are useful regression tests, not guaranteed detection rates on broadcast footage.
@@ -161,7 +162,7 @@ A candidate is only successful if it:
 
 **Implemented:** multi-mask/PNG workflow, export controls and target-size budgeting, temporal-source safeguards, preview/lifecycle robustness, Full-HD grayscale-history memory optimization, Grow/Shrink/Feather in Fast and Smart paths.
 
-**Validated:** Windows x64 / Python 3.12 on commit `0bd6c22`: 184 passed, 1 skipped; real FFmpeg export integration cases passed, including the new dynamic-mask union/time-range regression.
+**Validated:** Windows x64 / Python 3.12 on commit `9d97bed`: 185 passed, 1 skipped; real FFmpeg export integration cases passed, including the new dynamic-mask union/time-range regression.
 
 **Not yet proven:** real-footage perceptual quality, interactive GUI behaviour, real CUDA/DirectML acceleration, peak memory on long Full-HD exports, and full preview/export parity.
 

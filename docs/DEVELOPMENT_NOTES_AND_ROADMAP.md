@@ -1185,3 +1185,7 @@ Run `51173211165` on commit `0bd6c22b79599b148aa7f1f5156b9233b90cb8ad` passed on
 ### Interpretation and limits
 - The displayed provider is the primary provider recorded by `InferenceSession.get_providers()` and stored by `LamaInpainter`; it is not per-operator profiling and does not prove that every graph node executes on the GPU. ONNX Runtime may use CPU fallback for unsupported nodes.
 - No real model-weight inference or GPU performance benchmark is claimed. Next: run repeatable CPU/GPU inference with the actual LaMa weights and record warm-up, steady-state latency, VRAM/RAM, and output consistency.
+
+### Windows CI verification — active LaMa provider status
+
+Run `51174867814` on commit `9d97bed4f32134bbf71b11ae267d026288b5b217` passed on Windows x64 / Python 3.12. Byte-compile and CLI smoke passed; pytest reported **185 passed, 1 skipped** in 40.51 seconds. The new `test_active_execution_provider_reads_cached_session_without_loading` passed. The single skip remains the FFmpeg/PCM integration case unavailable in that runner environment. No real CUDA/DirectML inference benchmark was performed.

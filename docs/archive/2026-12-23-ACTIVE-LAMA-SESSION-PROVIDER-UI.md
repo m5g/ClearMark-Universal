@@ -24,3 +24,14 @@ Windows CI is being run for this change. Real inference with the downloaded LaMa
 ## Next step
 
 Use actual model weights on supported Windows hardware. Compare CPU against the available GPU provider with a fixed set of input frames/masks, warm up first, repeat steady-state measurements, capture VRAM/RAM, and compare output quality. Preserve CPU fallback.
+
+## Windows CI result
+
+Run `51174867814` on commit `9d97bed4f32134bbf71b11ae267d026288b5b217` succeeded on Windows x64 / Python 3.12:
+- Byte-compile: passed.
+- CLI smoke: passed.
+- Pytest: **185 passed, 1 skipped** in 40.51 seconds.
+- The new cached-session provider lookup test passed.
+- The one skip is the existing FFmpeg/PCM integration case unavailable in the runner.
+
+This validates the status lookup and UI code path at test/compile level; it does not demonstrate real GPU inference or speedup.
