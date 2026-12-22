@@ -18,7 +18,8 @@ try:
     from PIL import Image, ImageTk
 
     from vwstudio.ai_fill import available_execution_providers, download_model, model_available
-    from vwstudio.logo_removal import METHODS, LogoRegion, detect_logos, refine_region
+    from vwstudio.logo_removal import (METHODS, LogoRegion, detect_logos, effective_mask,
+                                       feather_alpha, refine_region)
     from vwstudio.media import Cancelled, FrameReader, VideoInfo, find_ffmpeg, probe, sample_frames
     from vwstudio.pipeline import Processor, export_video, render_thumbnail
     from vwstudio.settings import load_settings, save_settings
@@ -268,7 +269,14 @@ class App(tk.Tk):
         self.ai_lbl.pack(side="left")
         self.ai_btn = ttk.Button(row, text="Download AI model (208 MB)", command=self.download_ai_model)
         self.expand_var = tk.IntVar(value=3)
-        self._scale_row(sf, "Grow area (px)", self.expand_var, 0, 15, command=self._removal_changed)
+        self._scale_row(sf, "Grow / Expand (px)", self.expand_var, 0, 15,
+                        command=self._removal_changed)
+        self.shrink_var = tk.IntVar(value=0)
+        self._scale_row(sf, "Shrink / Contract (px)", self.shrink_var, 0, 15,
+                        command=self._removal_changed)
+        self.feather_var = tk.IntVar(value=0)
+        self._scale_row(sf, "Feather edge (px)", self.feather_var, 0, 20,
+                        command=self._removal_changed)
         self.auto_shape_var = tk.BooleanVar(value=True)
         ttk.Checkbutton(sf, text="Find the exact logo shape inside boxes I draw",
                         variable=self.auto_shape_var).pack(anchor="w", pady=(4, 0))
@@ -509,6 +517,8 @@ class App(tk.Tk):
             var.set(getattr(s.export, key))
         self.method_var.set(METHODS.get(s.removal_method, METHODS["smart"]))
         self.expand_var.set(s.removal_expand)
+        self.shrink_var.set(s.removal_shrink)
+        self.feather_var.set(s.removal_feather)
         self.auto_shape_var.set(s.auto_shape)
         self._loading = False
         self._update_encoder_options()
@@ -525,6 +535,8 @@ class App(tk.Tk):
             setattr(s.export, key, value)
         s.removal_method = self._method_key()
         s.removal_expand = int(self.expand_var.get())
+        s.removal_shrink = int(self.shrink_var.get())
+        s.removal_feather = int(self.feather_var.get())
         s.auto_shape = bool(self.auto_shape_var.get())
         return s
 
@@ -637,7 +649,8 @@ class App(tk.Tk):
 
     def make_processor(self, method: str | None = None) -> Processor:
         return Processor(self.info, list(self.regions), method or self._method_key(),
-                         int(self.expand_var.get()), self._watermark_settings())
+                         int(self.expand_var.get()), self._watermark_settings(),
+                         shrink=int(self.shrink_var.get()), feather=int(self.feather_var.get()))
 
     def fast_processor(self) -> Processor:
         if self._fast_processor is None and self.info is not None:
@@ -1021,14 +1034,20 @@ class App(tk.Tk):
 
     def _tint_regions(self, img):
         h, w = img.shape[:2]
+        expand = int(self.expand_var.get())
+        shrink = int(self.shrink_var.get())
+        feather = int(self.feather_var.get())
+        tint = np.array([60, 60, 255], dtype=np.float32)
         for r in self.regions:
             if not r.active(self.t):
                 continue
             rr = r.clamp(w, h)
             roi = img[rr.y:rr.y + rr.h, rr.x:rr.x + rr.w]
-            m = np.full(roi.shape[:2], 255, np.uint8) if rr.mask is None else rr.mask
-            sel = m > 0
-            roi[sel] = (roi[sel] * 0.5 + np.array([60, 60, 255]) * 0.5).astype(np.uint8)
+            original = np.full(roi.shape[:2], 255, np.uint8) if rr.mask is None else rr.mask
+            hard = effective_mask(original, expand, shrink)
+            alpha = feather_alpha(hard, feather)[..., None] * 0.5
+            roi[:] = np.clip(roi.astype(np.float32) * (1.0 - alpha) + tint * alpha,
+                             0, 255).astype(np.uint8)
 
     # ------------------------------------------------------------------ drawing regions
     def _to_frame(self, cx, cy):
