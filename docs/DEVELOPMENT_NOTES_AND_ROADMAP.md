@@ -1122,7 +1122,7 @@ Required backend strategy:
 - Measure real inference latency, end-to-end processing speed, VRAM and system RAM use, warm-up cost, and output equivalence/quality across CPU and GPU.
 - Ensure the selected provider is actually used by the ONNX session; provider availability alone is not proof of acceleration.
 
-The current LaMa implementation uses ONNX Runtime with CPUExecutionProvider. CUDA/DirectML execution has not yet been implemented or benchmarked in this branch. No speedup claim is made until measured on actual model weights and representative Full-HD footage.
+The current LaMa implementation includes ONNX Runtime provider discovery and session selection: CUDAExecutionProvider is preferred, then DmlExecutionProvider (DirectML), with CPUExecutionProvider as fallback. GPU session initialization failures fall through to the next available provider. The GUI currently reports GPU-provider availability and automatic selection, not the provider actually active in a loaded inference session; the session itself exposes its active provider through LamaInpainter.provider. No acceleration or speedup claim is made until actual model inference is benchmarked on representative Full-HD footage.
 
 ### Immediate execution order
 
