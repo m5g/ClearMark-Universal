@@ -1085,3 +1085,51 @@ The intended source footage for logo removal is Full HD maximum (1920×1080). 4K
 - Reduced retained grayscale history to the newest frame: after estimating motion between frames *n-1* and *n*, frame *n-1*'s grayscale buffer is released. Crop/mask history remains because temporal source selection uses it.
 - Regression test verifies that only one grayscale ROI remains buffered while all adjacent motion transforms are still produced.
 - This is a source-level memory optimization plus Windows CI regression coverage, not a measured peak-RAM benchmark. Typical logo ROIs are much smaller than the full frame; oversized masks can still increase memory use.
+
+
+## 2026-12-23 — Reaffirmed product priorities: mask boundaries and GPU acceleration
+
+The project owner reaffirmed the original hands-on evaluation of upstream ClearMark: the local AI inpainting workflow using a downloaded LaMa ONNX model was promising and its overall reconstruction result was liked. The decision is to improve the workflow and its limitations, not to restart model selection or re-prove that basic AI inpainting is useful.
+
+Two concrete shortcomings from the original application are now explicit top-level product priorities.
+
+### A. Mask contour and boundary quality
+
+The original workflow had unsatisfactory mask-edge behaviour. This is distinct from the already-recorded problem with automatic logo-shape detection inside a user-drawn box. Even with a correctly placed mask, an imperfect boundary can leave semi-transparent logo remnants or produce halos, seams, and visible transitions between reconstructed and untouched pixels.
+
+Required direction:
+- Give the user deterministic control over mask shape; automatic contour detection must not be required for a usable workflow.
+- Support arbitrary user-authored PNG masks and manual mask editing.
+- Add non-destructive mask expansion (Grow/Dilate) and contraction (Shrink/Erode), with clearly defined pixel units and preview.
+- Add Feather as a separate edge-transition control; do not treat Feather as a substitute for expanding the mask to include semi-transparent logo edges.
+- Preview the effective mask boundary before processing and show the actual effective mask after Grow/Shrink/Feather.
+- Preserve the white=remove / black=preserve convention and RGBA alpha support.
+- Validate on semi-transparent logos and high-contrast boundaries, measuring both residual logo pixels and visible seam/halo around the boundary.
+- Keep original mask data intact when applying parameter changes so the user can revise settings without cumulative destructive edits.
+
+Acceptance tests should include: exact mask geometry, expansion/contraction radius, feather falloff, alpha handling, no changes outside the effective mask, and before/after visual or quantitative comparison on known-clean synthetic frames. Real broadcast footage remains necessary for final perceptual validation.
+
+### B. GPU acceleration for AI inference
+
+GPU acceleration was part of the original project intent and is reaffirmed as a priority. The goal is materially faster AI inpainting, not merely reporting that a GPU provider was selected.
+
+Required backend strategy:
+- NVIDIA CUDA through ONNX Runtime for supported NVIDIA hardware (including the owner's RTX 3060 12 GB).
+- DirectML as a portable GPU path where supported.
+- Automatic capability detection and provider selection, with a transparent indication of the active provider.
+- CPU execution as a reliable fallback; failure to initialize a GPU provider must not make the application unusable.
+- Avoid an NVIDIA-only architecture and keep provider-specific dependencies optional.
+- Measure real inference latency, end-to-end processing speed, VRAM and system RAM use, warm-up cost, and output equivalence/quality across CPU and GPU.
+- Ensure the selected provider is actually used by the ONNX session; provider availability alone is not proof of acceleration.
+
+The current LaMa implementation uses ONNX Runtime with CPUExecutionProvider. CUDA/DirectML execution has not yet been implemented or benchmarked in this branch. No speedup claim is made until measured on actual model weights and representative Full-HD footage.
+
+### Immediate execution order
+
+1. Finish checking the latest existing Windows x64 / Python 3.12 CI run; do not create a new workflow run just for this documentation update.
+2. Inspect the current mask representation and GUI editing path, then implement non-destructive Grow/Shrink/Feather with focused unit tests and visible effective-mask preview.
+3. Add ONNX Runtime provider discovery/selection with CPU fallback and provider reporting.
+4. Benchmark actual LaMa inference on CPU and available GPU providers, including RTX 3060 CUDA when available; record actual latency and memory rather than estimates.
+5. Return to end-to-end visual validation: mask boundary quality first, then LaMa vs SmartRemover and temporal consistency on representative Full-HD clips.
+
+These priorities do not replace the existing Multi-Mask, temporal source-safety, audio-preserving export, or target-size requirements. They are the next concrete product-facing work, and should prevent further drift into repeated infrastructure-only audits.
