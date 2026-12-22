@@ -780,11 +780,16 @@ class App(tk.Tk):
         except Exception as e:
             messagebox.showerror("Can't open video", str(e), parent=self)
             return
+        old_reader = self.reader
+        try:
+            if old_reader:
+                old_reader.close()
+        except Exception as e:
+            new_reader.close()
+            messagebox.showerror("Can't switch video", str(e), parent=self)
+            return
         self._invalidate_pending_seek()
-        old_reader, self.reader = self.reader, new_reader
-        if old_reader:
-            old_reader.close()
-        self.info = info
+        self.info, self.reader = info, new_reader
         self.regions, self.selected, self.samples = [], None, None
         self.thumb_time = self.best_time = None
         self.thumb_lbl.config(text="Using: best frame (picked automatically)")
