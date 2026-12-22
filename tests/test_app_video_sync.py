@@ -105,9 +105,10 @@ def test_smart_preview_completion_refreshes_only_result_mode():
     refreshed, statuses = [], []
     app.schedule_refresh = refreshed.append
     app.set_status = statuses.append
-    app.jobs.put(("preview", (120, 5), "best-result"))
+    image = np.zeros((2, 2, 3), dtype=np.uint8)
+    app.jobs.put(("preview", (120, 5), image))
     app._poll_jobs()
-    assert app._smart_cache == {(120, 5): "best-result"}
+    assert app._smart_cache[(120, 5)] is image
     assert refreshed == [0]
     assert statuses == ["Showing the best-quality result for this frame."]
 

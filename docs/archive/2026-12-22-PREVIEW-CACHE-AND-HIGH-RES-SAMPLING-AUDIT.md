@@ -19,3 +19,8 @@ The minimum is changed to one frame, and the maximum is limited by estimated RGB
 ## Validation boundaries
 
 The corrected tests and implementation require the Windows x64 / Python 3.12 CI gate. No interactive GUI session or real 8K video stress test has been performed. The estimate covers decoded RGB frame payloads, not decoder buffers, temporary processing arrays, Python overhead, or other application memory.
+
+
+## Follow-up CI result
+
+Windows Run #219 on commit b4b380b7a0c4c59d74f6111390094551e043b62f reported 1 failed, 164 passed, 1 skipped. Both new sample-memory tests passed, and the Smart Preview LRU tests passed. The remaining failure was one older RESULT-mode queue test still passing a string instead of an image-like object and asserting direct dict equality. That fixture is corrected to use a NumPy image array. Byte-compile and CLI smoke passed. A fresh consolidated Windows run is required before marking this audit validated.
