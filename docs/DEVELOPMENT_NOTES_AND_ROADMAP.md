@@ -1283,3 +1283,10 @@ References:
 - https://github.com/microsoft/onnxruntime/issues/34644
 - https://onnxruntime.ai/docs/execution-providers/CUDA-ExecutionProvider.html
 - https://onnxruntime.ai/docs/install/
+
+
+### CUDA plugin wheel-tag verification update — 2026-12-23
+
+The owner ran the Microsoft CUDA 13 package-index query with explicit pip target filters for CPython 3.13, ABI cp313, Windows x64 (win_amd64), and binary wheels only. The index returned onnxruntime-ep-cuda13==0.4.0 (and older versions). This is evidence that pip sees a binary candidate matching those target tags, resolving the prior uncertainty about whether a cp313/win_amd64 artifact is published. It is not proof of installation success, native DLL resolution, plugin registration, CUDA device discovery, or real LaMa inference.
+
+**Next:** inspect package metadata/runtime requirements without downloading or installing; await explicit owner approval before any environment change. The CPU ORT installation and local machine remain untouched.
