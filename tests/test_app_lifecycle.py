@@ -20,7 +20,8 @@ def make_app():
     app._smart_lock = threading.Lock()
     app._smart_running = False
     app._smart_pending = None
-    app._worker_thread = None
+    app._worker_threads = set()
+    app._worker_lock = threading.Lock()
     app.reader = None
     return app
 
@@ -30,7 +31,8 @@ def test_close_waits_for_non_cancellable_worker_without_timeout():
     worker = FakeWorker(alive=True)
     scheduled = []
     destroyed = []
-    app._worker_thread = worker
+    app._worker_threads = {worker}
+    app._worker_lock = threading.Lock()
     app.after = lambda delay, callback: scheduled.append((delay, callback))
     app.destroy = lambda: destroyed.append(True)
 
@@ -114,8 +116,8 @@ def test_run_bg_keeps_a_handle_to_the_worker_thread():
 
     app.run_bg("Synthetic task", lambda: "finished")
 
-    worker = app._worker_thread
-    assert worker is not None
+    assert len(app._worker_threads) == 1
+    worker = next(iter(app._worker_threads))
     worker.join(timeout=2)
     assert not worker.is_alive()
     assert app.jobs.get_nowait() == ("done", None, "finished")
@@ -126,4 +128,4 @@ def test_run_bg_does_not_start_new_work_during_shutdown():
     app._closing = True
     app.busy = False
     app.run_bg("Late task", lambda: True)
-    assert app._worker_thread is None
+    assert not app._worker_threads
