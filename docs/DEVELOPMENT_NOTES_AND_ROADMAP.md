@@ -1189,3 +1189,31 @@ Run `51173211165` on commit `0bd6c22b79599b148aa7f1f5156b9233b90cb8ad` passed on
 ### Windows CI verification — active LaMa provider status
 
 Run `51174867814` on commit `9d97bed4f32134bbf71b11ae267d026288b5b217` passed on Windows x64 / Python 3.12. Byte-compile and CLI smoke passed; pytest reported **185 passed, 1 skipped** in 40.51 seconds. The new `test_active_execution_provider_reads_cached_session_without_loading` passed. The single skip remains the FFmpeg/PCM integration case unavailable in that runner environment. No real CUDA/DirectML inference benchmark was performed.
+
+
+## 2026-12-23 — Reproducible LaMa provider benchmark harness
+
+### Repository review
+- No existing benchmark/profile utility was found in the repository tree. The existing provider tests are mocked and do not load real model weights.
+- The current runtime requirements install `onnxruntime` (CPU package); CUDA and DirectML packages are optional environment choices and are not added as mandatory dependencies.
+
+### Implementation
+- Added `vwstudio/benchmark_ai.py`, runnable as `python -m vwstudio.benchmark_ai`.
+- Supports explicit `auto`, `CUDAExecutionProvider`, `DmlExecutionProvider`, and `CPUExecutionProvider` selection. A requested provider that is not installed fails clearly rather than silently benchmarking CPU.
+- Reports session-load time, warm-up times, repeated inference latency (min/median/mean/max), selected/session providers, runtime and platform versions, mask/frame dimensions, output hash, and optional output comparison metrics.
+- Saves output images and JSON reports. Captures NVIDIA SMI memory/utilization snapshots before and after the benchmark; these are snapshots, not a sampled peak. Process RSS is reported when `psutil` is installed.
+- Separate process invocations allow CPU and GPU session measurements without keeping both sessions resident at once.
+
+### Example procedure (run in the same project environment with a representative Full-HD frame and matching mask)
+```powershell
+python -m vwstudio.benchmark_ai --image samples\\frame.png --mask samples\\mask.png --provider CPUExecutionProvider --warmup 1 --runs 5 --output reports\\lama_cpu.png --report reports\\lama_cpu.json
+python -m vwstudio.benchmark_ai --image samples\\frame.png --mask samples\\mask.png --provider CUDAExecutionProvider --warmup 1 --runs 5 --output reports\\lama_cuda.png --compare-to reports\\lama_cpu.png --report reports\\lama_cuda.json
+```
+
+Use `DmlExecutionProvider` instead of CUDA for a DirectML run. The same image and mask must be used for all provider comparisons. Keep the report JSON and output images as evidence.
+
+### Limitations
+- This measures LaMa per-call inference, not complete video throughput or SmartRemover's temporal overhead.
+- NVIDIA SMI values are before/after snapshots, not peak VRAM sampling. RSS requires optional `psutil`.
+- The harness has not yet been run against the owner's RTX 3060 or real model weights. Automated tests only cover provider selection and comparison helpers.
+- GPU package installation is deliberately not automated; CUDA/cuDNN/ONNX Runtime version compatibility must be checked first.

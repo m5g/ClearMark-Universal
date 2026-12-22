@@ -67,7 +67,7 @@ This validates that commit, not later documentation-only commits. The result is 
 - No measured peak RAM benchmark on a long Full-HD video.
 - The GUI now reports the provider recorded by the instantiated LaMa ONNX session (or availability before initialization); this is session-level reporting, not per-node execution tracing.
 - Windows x64 / Python 3.12 CI on commit `9d97bed` passed: compileall, CLI smoke, **185 passed, 1 skipped**; the new cached-provider status test passed.
-- No actual LaMa CUDA/DirectML inference benchmark using real model weights; provider-selection tests are mocked.
+- A repeatable `python -m vwstudio.benchmark_ai` harness now supports explicit `auto` / CUDA / DirectML / CPU selection, warm-up, repeated latency measurements, output saving, CPU-vs-GPU image comparison, optional RSS, and NVIDIA SMI snapshots. It has not yet been run with the real model on the owner's RTX 3060.
 - No proven full Preview/Export pixel parity.
 - Synthetic moving-object/source-safety tests are useful regression tests, not guaranteed detection rates on broadcast footage.
 
@@ -166,4 +166,4 @@ A candidate is only successful if it:
 
 **Not yet proven:** real-footage perceptual quality, interactive GUI behaviour, real CUDA/DirectML acceleration, peak memory on long Full-HD exports, and full preview/export parity.
 
-**Next concrete task:** visually validate the effective-mask overlay and Grow/Shrink/Feather on representative short Full-HD footage. Then run real LaMa inference on CPU and available GPU providers and record warm-up/steady-state latency, VRAM/RAM, and output consistency. Model research should proceed with ProPainter (video), MAT (image comparison), and PowerPaint (optional) under explicit license and VRAM gates; LaMa remains the baseline.
+**Next concrete task:** use the new benchmark harness with the actual LaMa weights and a representative Full-HD frame/mask. Run CPU and CUDA separately, then DirectML if needed; record warm-up/steady-state latency, GPU memory snapshots, RSS when available, and output consistency. Then measure end-to-end Smart processing separately. Model research should proceed with ProPainter (video), MAT (image comparison), and PowerPaint (optional) under explicit license and VRAM gates; LaMa remains the baseline.
