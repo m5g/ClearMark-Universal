@@ -87,3 +87,28 @@ The configured Microsoft CUDA 13 package index returned:
 **Updated interpretation:** pip's target-tag filtering found a binary candidate for CPython 3.13 / Windows x64, so the earlier wheel-tag uncertainty is substantially reduced. This is stronger evidence than an unfiltered version listing. It still does not prove installation, native DLL loading, plugin registration, device enumeration, or successful LaMa inference. No wheel was installed or downloaded by this query.
 
 **Next read-only check:** inspect package metadata / wheel requirements and determine the exact CUDA plugin runtime DLL loading expectations. Installation remains blocked pending explicit owner approval.
+
+
+## Follow-up — runtime DLL and dependency analysis (read-only)
+
+### Maintainer-provided runtime dependency guidance
+
+The maintainer's workaround in ONNX Runtime issue #34644 says that when CUDA 13 runtime libraries are not supplied by a compatible CUDA 13 PyTorch installation, the CUDA 13 runtime, cuBLAS, cuFFT, and cuDNN packages are needed (the example names `nvidia-cuda-runtime`, `nvidia-cublas`, `nvidia-cufft`, and `nvidia-cudnn-cu13`). The local machine already has the corresponding system CUDA 13.1 Toolkit DLLs and cuDNN 9.18 DLLs, so do not assume these Python NVIDIA packages must also be installed. The actual plugin loader must be tested against the existing system DLLs first.
+
+### Important Windows DLL path finding
+
+The owner's CUDA Toolkit `bin` directory is already on PATH, but the cuDNN 9.18 DLL directory `C:\Program Files\NVIDIA\CUDNN\v9.18\bin\13.1\x64` was previously found not to be on PATH (`where cudnn64_9.dll` returned no result). This is a concrete likely blocker for a default DLL search, not a reason to reinstall cuDNN.
+
+Official ORT CUDA documentation describes `ort.preload_dlls(cuda=True, cudnn=True, msvc=True, directory=...)` and explicitly documents loading CUDA and cuDNN from separate directories by making two calls: one with `cuda=True, cudnn=False` for the CUDA Toolkit bin directory, and another with `cuda=False, cudnn=True` for the cuDNN directory. This gives a process-local, code-controlled route to load the already installed DLLs without changing global PATH. Confirm that the CPU core build exposes this API in the installed 1.32.0 environment when the approved test is eventually run; the maintainer's plugin example invokes `ort.preload_dlls()` after setting `ort.cuda_version = "13.0"`.
+
+### Compatibility interpretation
+
+- CUDA 13.0-built ORT requires CUDA 13.0 or newer; local CUDA Toolkit 13.1 meets that major/minor floor.
+- cuDNN 9 is the correct major family; local cuDNN 9.18 is directionally compatible.
+- The local cuFFT DLL name `cufft64_12.dll` is expected for CUDA 13 according to ORT's current loader mapping.
+- Microsoft's workaround is posted in an issue whose original reproducer is Linux. The maintainer's example is general Python guidance, but a successful Windows wheel/plugin load is still not demonstrated by that issue.
+- Pip's filtered index query found a cp313/win_amd64 binary candidate, but package metadata/dependency declarations and actual Windows native loading have not yet been directly inspected.
+
+### Current conclusion and next action
+
+The system CUDA/cuDNN installation appears technically aligned with the CUDA 13 plugin, and the missing cuDNN PATH entry has a documented process-local preload solution. The remaining proof is runtime: verify `preload_dlls` behavior, register the plugin, enumerate the RTX 3060 device, create the LaMa session, run inference, and compare against CPU. Do not install extra NVIDIA Python packages pre-emptively. No downloads, installs, PATH edits, or local file changes were made. Continue read-only until explicit owner approval.
