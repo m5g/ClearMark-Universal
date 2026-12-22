@@ -98,8 +98,24 @@ def test_no_provider_raises_clear_error(monkeypatch):
 
 def test_active_execution_provider_reads_cached_session_without_loading(monkeypatch, tmp_path):
     path = str(tmp_path / 'lama.onnx')
-    key = str(tmp_path / 'lama.onnx')
+    key = (str(tmp_path / 'lama.onnx'), 'auto')
     session = _FakeSession(['CUDAExecutionProvider', 'CPUExecutionProvider'])
     monkeypatch.setitem(ai_fill.LamaInpainter._sessions, key, (session, 'CUDAExecutionProvider'))
     assert ai_fill.active_execution_provider(path) == 'CUDAExecutionProvider'
     assert ai_fill.active_execution_provider(str(tmp_path / 'not-loaded.onnx')) is None
+
+def test_load_session_can_force_cpu_for_benchmark(monkeypatch):
+    fake, calls = _fake_ort(['CUDAExecutionProvider', 'CPUExecutionProvider'])
+    monkeypatch.setitem(sys.modules, 'onnxruntime', fake)
+    session, active = ai_fill.LamaInpainter._load_session('model.onnx', 'CPUExecutionProvider')
+    assert active == 'CPUExecutionProvider'
+    assert calls[0][2] == ['CPUExecutionProvider']
+    assert session.get_providers()[0] == 'CPUExecutionProvider'
+
+
+def test_load_session_rejects_requested_provider_when_not_installed(monkeypatch):
+    fake, calls = _fake_ort(['CPUExecutionProvider'])
+    monkeypatch.setitem(sys.modules, 'onnxruntime', fake)
+    with pytest.raises(RuntimeError, match='Requested ONNX Runtime provider is not installed'):
+        ai_fill.LamaInpainter._load_session('model.onnx', 'CUDAExecutionProvider')
+    assert calls == []
