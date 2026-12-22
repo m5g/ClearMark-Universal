@@ -71,6 +71,7 @@ class App(tk.Tk):
         self._smart_lock = threading.Lock()
         self._smart_running = False
         self._smart_pending = None
+        self._smart_thread: threading.Thread | None = None
         self._worker_threads: set[threading.Thread] = set()
         self._worker_lock = threading.Lock()
         self._closing = False
@@ -624,7 +625,17 @@ class App(tk.Tk):
                 except Exception as e:
                     if not self._closing:
                         self.jobs.put(("status", f"Preview error: {e}"))
-        threading.Thread(target=worker, daemon=True).start()
+        thread = threading.Thread(target=worker, daemon=True)
+        with self._smart_lock:
+            self._smart_thread = thread
+        try:
+            thread.start()
+        except Exception as e:
+            with self._smart_lock:
+                self._smart_running = False
+                self._smart_pending = None
+                self._smart_thread = None
+            self.jobs.put(("status", f"Could not start preview worker: {e}"))
 
     def _browse_font(self, var):
         path = filedialog.askopenfilename(parent=self, title="Choose a font file", filetypes=FONT_TYPES)
@@ -1135,24 +1146,26 @@ class App(tk.Tk):
         self.run_bg("Looking for the best frame", lambda: best_frame_time(info), done)
 
     def _thumbnail_job(self):
-        """Returns a function (for a worker thread) that renders the thumbnail."""
+        """Return a worker function that uses only immutable snapshots and local state."""
         info, settings, thumb_time = self.info, self._thumbnail_settings(), self.thumb_time
+        best_time = self.best_time
         processor = self.make_processor()
 
         def work():
-            t = thumb_time
+            t = thumb_time if thumb_time is not None else best_time
             if t is None:
-                if self.best_time is None:
-                    self.best_time = best_frame_time(info)
-                t = self.best_time
-            return render_thumbnail(info, processor, t, settings)
+                t = best_frame_time(info)
+            return render_thumbnail(info, processor, t, settings), t
         return work
 
     def preview_thumbnail(self):
         if not self.info:
             return
 
-        def done(img):
+        def done(result):
+            img, best_time = result
+            if self.thumb_time is None:
+                self.best_time = best_time
             win = tk.Toplevel(self)
             win.title("Thumbnail preview")
             k = min(1.0, 900 / img.width, 640 / img.height)
@@ -1178,10 +1191,17 @@ class App(tk.Tk):
         job = self._thumbnail_job()
 
         def work():
-            img = job()
+            img, best_time = job()
             img.save(path, quality=92) if path.lower().endswith((".jpg", ".jpeg")) else img.save(path)
-            return path
-        self.run_bg("Saving thumbnail", work, lambda p: self.set_status(f"Thumbnail saved: {p}"))
+            return path, best_time
+
+        def done(result):
+            saved_path, best_time = result
+            if self.thumb_time is None:
+                self.best_time = best_time
+            self.set_status(f"Thumbnail saved: {saved_path}")
+
+        self.run_bg("Saving thumbnail", work, done)
         self.save_all_settings()
 
     # ------------------------------------------------------------------ export
@@ -1305,7 +1325,7 @@ class App(tk.Tk):
         def work():
             cover = None
             if thumb_job:
-                cover = thumb_job()
+                cover, _thumbnail_time = thumb_job()
                 if ex.save_thumbnail:
                     cover.save(os.path.splitext(out)[0] + "_thumbnail.jpg", quality=92)
             export_video(info, out, processor, preset=ex.preset, keep_audio=ex.keep_audio,
@@ -1381,8 +1401,8 @@ class App(tk.Tk):
             self.after(100, self._close_when_idle)
             return
         with self._smart_lock:
-            smart_running = self._smart_running
-        if smart_running:
+            smart_thread = self._smart_thread
+        if smart_thread is not None and smart_thread.is_alive():
             self.after(100, self._close_when_idle)
             return
         reader, self.reader = self.reader, None
