@@ -17,7 +17,8 @@ try:
     import numpy as np
     from PIL import Image, ImageTk
 
-    from vwstudio.ai_fill import available_execution_providers, download_model, model_available
+    from vwstudio.ai_fill import (active_execution_provider, available_execution_providers,
+                                  download_model, model_available)
     from vwstudio.logo_removal import (METHODS, TRACK_RADIUS, LogoRegion, build_frame_mask,
                                        detect_logos, feather_alpha, prepare_region, refine_region)
     from vwstudio.media import Cancelled, FrameReader, VideoInfo, find_ffmpeg, probe, sample_frames
@@ -80,6 +81,7 @@ class App(tk.Tk):
         self._worker_threads: set[threading.Thread] = set()
         self._worker_lock = threading.Lock()
         self._closing = False
+        self._last_ai_status_text = None
         self._export_started = 0.0
         self._photo = None
         self._seek_job = None
@@ -614,14 +616,29 @@ class App(tk.Tk):
     def _update_ai_status(self):
         if model_available():
             providers = available_execution_providers()
-            gpu = next((p for p in providers if p in ("CUDAExecutionProvider", "DmlExecutionProvider")), None)
-            label = {"CUDAExecutionProvider": "CUDA", "DmlExecutionProvider": "DirectML"}.get(gpu)
-            detail = f" · {label} available (automatic selection)" if label else " · CPU fallback"
-            self.ai_lbl.config(text="AI fill: installed" + detail, style="TLabel")
+            active = active_execution_provider()
+            labels = {"CUDAExecutionProvider": "CUDA", "DmlExecutionProvider": "DirectML",
+                      "CPUExecutionProvider": "CPU"}
+            if active:
+                detail = f" · session provider: {labels.get(active, active)}"
+            else:
+                gpu = next((p for p in providers if p in ("CUDAExecutionProvider", "DmlExecutionProvider")), None)
+                if gpu:
+                    detail = f" · {labels[gpu]} available · session not initialized"
+                elif "CPUExecutionProvider" in providers:
+                    detail = " · CPU available · session not initialized"
+                else:
+                    detail = " · no ONNX Runtime provider detected"
+            text = "AI fill: installed" + detail
+            style = "TLabel"
             self.ai_btn.pack_forget()
         else:
-            self.ai_lbl.config(text="AI fill not installed (simpler fill used)", style="Hint.TLabel")
+            text = "AI fill not installed (simpler fill used)"
+            style = "Hint.TLabel"
             self.ai_btn.pack(side="right")
+        if text != self._last_ai_status_text:
+            self.ai_lbl.config(text=text, style=style)
+            self._last_ai_status_text = text
 
     def download_ai_model(self):
         def progress(done, total):
@@ -770,6 +787,8 @@ class App(tk.Tk):
     def _poll_jobs(self):
         if self._closing:
             return
+        # The LaMa session is created lazily in a worker; reflect its provider as soon as it exists.
+        self._update_ai_status()
         try:
             while True:
                 item = self.jobs.get_nowait()

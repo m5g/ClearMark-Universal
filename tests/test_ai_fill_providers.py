@@ -94,3 +94,12 @@ def test_no_provider_raises_clear_error(monkeypatch):
     monkeypatch.setitem(sys.modules, "onnxruntime", fake)
     with pytest.raises(RuntimeError, match="no usable execution provider"):
         ai_fill.LamaInpainter._load_session("model.onnx")
+
+
+def test_active_execution_provider_reads_cached_session_without_loading(monkeypatch, tmp_path):
+    path = str(tmp_path / 'lama.onnx')
+    key = str(tmp_path / 'lama.onnx')
+    session = _FakeSession(['CUDAExecutionProvider', 'CPUExecutionProvider'])
+    monkeypatch.setitem(ai_fill.LamaInpainter._sessions, key, (session, 'CUDAExecutionProvider'))
+    assert ai_fill.active_execution_provider(path) == 'CUDAExecutionProvider'
+    assert ai_fill.active_execution_provider(str(tmp_path / 'not-loaded.onnx')) is None

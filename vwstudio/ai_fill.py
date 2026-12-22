@@ -24,6 +24,13 @@ def available_execution_providers() -> tuple[str, ...]:
     return tuple(provider for provider in PROVIDER_PRIORITY if provider in installed)
 
 
+def active_execution_provider(path: str = MODEL_PATH) -> str | None:
+    """Return the provider recorded by an already-created LaMa session, without loading it."""
+    key = os.path.abspath(path)
+    with LamaInpainter._lock:
+        session_info = LamaInpainter._sessions.get(key)
+        return session_info[1] if session_info is not None else None
+
 def model_available(path: str = MODEL_PATH) -> bool:
     try:
         import onnxruntime  # noqa: F401
