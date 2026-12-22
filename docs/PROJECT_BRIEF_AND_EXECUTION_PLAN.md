@@ -66,8 +66,8 @@ This validates that commit, not later documentation-only commits. The result is 
 - No representative real broadcast-video acceptance test proving perceptual removal quality.
 - No measured peak RAM benchmark on a long Full-HD video.
 - The GUI now reports the provider recorded by the instantiated LaMa ONNX session (or availability before initialization); this is session-level reporting, not per-node execution tracing.
-- Windows x64 / Python 3.12 CI on commit `9d97bed` passed: compileall, CLI smoke, **185 passed, 1 skipped**; the new cached-provider status test passed.
-- A repeatable `python -m vwstudio.benchmark_ai` harness now supports explicit `auto` / CUDA / DirectML / CPU selection, warm-up, repeated latency measurements, output saving, CPU-vs-GPU image comparison, optional RSS, and NVIDIA SMI snapshots. It has not yet been run with the real model on the owner's RTX 3060.
+- Windows x64 / Python 3.12 CI on commit `6f10c21` passed: compileall, CLI smoke, **190 passed, 1 skipped**; active-provider lookup, explicit provider selection, benchmark image comparison, and RGBA mask normalization tests passed.
+- A repeatable `python -m vwstudio.benchmark_ai` harness now supports explicit `auto` / CUDA / DirectML / CPU selection, warm-up, repeated latency measurements, output saving, CPU-vs-GPU image comparison, optional RSS, and NVIDIA SMI snapshots. Windows CI validates the harness helpers; it has not yet been run with the real model on the owner's RTX 3060.
 - No proven full Preview/Export pixel parity.
 - Synthetic moving-object/source-safety tests are useful regression tests, not guaranteed detection rates on broadcast footage.
 
@@ -162,7 +162,7 @@ A candidate is only successful if it:
 
 **Implemented:** multi-mask/PNG workflow, export controls and target-size budgeting, temporal-source safeguards, preview/lifecycle robustness, Full-HD grayscale-history memory optimization, Grow/Shrink/Feather in Fast and Smart paths.
 
-**Validated:** Windows x64 / Python 3.12 on commit `9d97bed`: 185 passed, 1 skipped; real FFmpeg export integration cases passed, including the new dynamic-mask union/time-range regression.
+**Validated:** Windows x64 / Python 3.12 on commit `6f10c21`: 190 passed, 1 skipped; real FFmpeg export integration cases passed, including the new dynamic-mask union/time-range regression.
 
 **Not yet proven:** real-footage perceptual quality, interactive GUI behaviour, real CUDA/DirectML acceleration, peak memory on long Full-HD exports, and full preview/export parity.
 

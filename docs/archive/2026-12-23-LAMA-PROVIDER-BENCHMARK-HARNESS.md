@@ -29,3 +29,15 @@ Run DirectML similarly if installed. Keep all JSON and output images.
 This is a per-call LaMa inference benchmark, not an end-to-end video benchmark. NVIDIA SMI values are snapshots before and after, not peak VRAM sampling. RSS is optional and requires `psutil`. The harness has not yet been run with real weights on the owner's RTX 3060. Do not claim GPU speedup until those measurements exist.
 
 GPU runtime package installation remains manual. The project default stays CPU `onnxruntime`; do not blindly replace it. Current official ONNX Runtime docs note CUDA/cuDNN compatibility constraints and that DirectML is in sustained engineering (WinML is recommended for new Windows deployments). A migration decision is separate from this benchmark harness.
+
+## Automated validation
+
+Windows x64 / Python 3.12 workflow run `51175837320` on commit `6f10c210164a911a8f6e53ed0fd5e9091d058122` succeeded. Byte-compile and CLI smoke passed; pytest: **190 passed, 1 skipped** in 50.05 seconds. The new forced-provider selection/rejection, image-difference metrics, JSON-safe identical-output, and RGBA-mask semantics tests passed. The single skip is the existing FFmpeg/PCM integration case unavailable in the runner. This validates the harness and helper code, not actual GPU inference.
+
+## Current official package notes
+
+Research checked against official ONNX Runtime documentation on 2026-12-23:
+- CUDA EP: GPU wheel compatibility depends on ONNX Runtime, CUDA, and cuDNN versions. Documentation states 1.27+ PyPI GPU packages default to CUDA 13.0; separate CUDA 12.x packages use CUDA 12.8. cuDNN 8.x and 9.x are incompatible with each other.
+- DirectML EP: supported but in sustained engineering; official documentation recommends WinML for new Windows deployments.
+
+No dependency package was installed or replaced. DirectML remains in the project plan pending a separate migration decision. Official references: https://onnxruntime.ai/docs/execution-providers/CUDA-ExecutionProvider.html ; https://onnxruntime.ai/docs/execution-providers/DirectML-ExecutionProvider.html ; https://onnxruntime.ai/docs/install/.
