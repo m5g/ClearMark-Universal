@@ -139,3 +139,43 @@ def test_run_bg_does_not_start_new_work_during_shutdown():
     app.busy = False
     app.run_bg("Late task", lambda: True)
     assert not app._worker_threads
+
+
+
+def test_run_bg_restores_ui_when_thread_start_fails(monkeypatch):
+    app = make_app()
+    app.busy = False
+    app.jobs = queue.Queue()
+    button_states = []
+    statuses = []
+    errors = []
+    app.cancel_btn = type("Button", (), {
+        "config": lambda self, **kwargs: button_states.append(kwargs)
+    })()
+    app.config = lambda **kwargs: None
+    app.set_status = statuses.append
+    app.cancel_evt = None
+
+    class StartFailureThread:
+        def __init__(self, target, daemon):
+            self.target = target
+            self.daemon = daemon
+
+        def is_alive(self):
+            return False
+
+        def start(self):
+            raise RuntimeError("synthetic thread start failure")
+
+    monkeypatch.setattr(app_module.threading, "Thread", StartFailureThread)
+    monkeypatch.setattr(app_module.messagebox, "showerror",
+                        lambda *args, **kwargs: errors.append(args[:2]))
+
+    app.run_bg("Synthetic task", lambda: "never", cancellable=True)
+
+    assert not app.busy
+    assert app.cancel_evt is None
+    assert not app._worker_threads
+    assert button_states[-1] == {"state": "disabled"}
+    assert statuses[-1] == "Could not start background task: synthetic thread start failure"
+    assert errors == [("Could not start task", "synthetic thread start failure")]
