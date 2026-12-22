@@ -277,6 +277,9 @@ class App(tk.Tk):
         self.feather_var = tk.IntVar(value=0)
         self._scale_row(sf, "Feather edge (px)", self.feather_var, 0, 20,
                         command=self._removal_changed)
+        ttk.Label(sf, text="Grow / Shrink change the hard removal area. Feather softens "
+                           "the blend inside that area. The original mask is preserved.",
+                  wraplength=self.px(370), style="Hint.TLabel").pack(anchor="w", pady=(2, 4))
         self.auto_shape_var = tk.BooleanVar(value=True)
         ttk.Checkbutton(sf, text="Find the exact logo shape inside boxes I draw",
                         variable=self.auto_shape_var).pack(anchor="w", pady=(4, 0))
