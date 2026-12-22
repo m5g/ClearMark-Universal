@@ -305,7 +305,11 @@ class LogoRemover:
             filled = cv2.GaussianBlur(roi, (0, 0), max(4.0, 0.15 * radius))
         else:
             filled = cv2.inpaint(roi, mask, 5, cv2.INPAINT_TELEA)
-        alpha = feather_alpha(mask, self.feather)[..., None]
+        if self.method == "blur" and not self.feather:
+            # Preserve the original blur mode's soft edge when Feather is left at zero.
+            alpha = (cv2.GaussianBlur(mask, (0, 0), 2.0).astype(np.float32) / 255.0)[..., None]
+        else:
+            alpha = feather_alpha(mask, self.feather)[..., None]
         frame[y:y + bh, x:x + bw] = np.clip(
             roi.astype(np.float32) * (1.0 - alpha) + filled.astype(np.float32) * alpha,
             0, 255).astype(np.uint8)
