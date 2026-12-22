@@ -2510,7 +2510,10 @@ def test_build_frame_mask_unions_dynamic_masks_and_respects_time_ranges(monkeypa
                 expected[y0:y1, x0:x1], fake_frame_mask(frame[y0:y1, x0:x1], p))
     assert np.array_equal(union, expected)
     assert union.any()
+    # The fake drift detector adds a pixel outside the stored region mask.
+    assert union[10, 10] == 255
 
     inactive = removal.build_frame_mask(frame, prepared, t=4.0)
-    assert not np.any(inactive[30:54, 30:54])
+    assert inactive[10, 10] == 0  # first region is outside its active interval
+    assert not np.any(inactive[30:54, 30:42])
     assert np.any(inactive[30:54, 42:66])
