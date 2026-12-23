@@ -219,6 +219,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument('--runs', type=int, default=5, help='timed inferences (default: 5)')
     parser.add_argument('--output', help='save the final reconstructed frame')
     parser.add_argument('--compare-to', help='compare final output against a previous provider output')
+    parser.add_argument('--mask-grow-px', type=int, default=0,
+                        help='expand the imported binary mask by this many pixels before inpainting')
+    parser.add_argument('--blend-feather-px', type=int, default=0,
+                        help='feather restoration outward from the original mask by this many pixels')
     parser.add_argument('--report', help='write the JSON report to this path')
     parser.add_argument('--cuda-dir', default=DEFAULT_CUDA_DIR,
                         help='CUDA 13 runtime DLL directory for CUDA Plugin EP')
@@ -231,6 +235,9 @@ def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
     if args.warmup < 0 or args.runs < 1:
         print('warmup must be >= 0 and runs must be >= 1', file=sys.stderr)
+        return 2
+    if args.mask_grow_px < 0 or args.blend_feather_px < 0:
+        print('mask-grow-px and blend-feather-px must be >= 0', file=sys.stderr)
         return 2
     if not model_available(args.model):
         print(f'LaMa model is missing or has an unexpected size: {args.model} (expected {MODEL_SIZE:,} bytes)',
@@ -256,6 +263,15 @@ def main(argv=None) -> int:
         return 2
     if not np.any(mask):
         print('The mask is empty; white pixels must identify the area to inpaint.', file=sys.stderr)
+        return 2
+
+    original_mask = mask.copy()
+    if args.mask_grow_px:
+        diameter = args.mask_grow_px * 2 + 1
+        grow_kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (diameter, diameter))
+        mask = cv2.dilate(mask, grow_kernel)
+    if not np.any(mask):
+        print('The effective mask is empty.', file=sys.stderr)
         return 2
 
     before_gpu = gpu_snapshot()
@@ -284,6 +300,23 @@ def main(argv=None) -> int:
         started = time.perf_counter()
         output = inpainter.inpaint(image, mask)
         timings.append(time.perf_counter() - started)
+
+    # Optional outward-only feather: keep the original mask fully restored,
+    # then fade the expanded restoration into untouched source pixels.
+    if args.blend_feather_px:
+        outside = (original_mask == 0).astype(np.uint8)
+        distance = cv2.distanceTransform(outside, cv2.DIST_L2, 3)
+        alpha = np.ones(original_mask.shape, dtype=np.float32)
+        alpha[outside > 0] = np.clip(
+            1.0 - distance[outside > 0] / float(args.blend_feather_px + 1),
+            0.0, 1.0,
+        )
+        alpha = alpha[:, :, None]
+        output = np.clip(
+            output.astype(np.float32) * alpha
+            + image.astype(np.float32) * (1.0 - alpha),
+            0, 255,
+        ).astype(np.uint8)
 
     after_gpu = gpu_snapshot()
     after_rss = process_rss_mb()
@@ -331,7 +364,10 @@ def main(argv=None) -> int:
             'mask': os.path.abspath(args.mask),
             'width': int(image.shape[1]),
             'height': int(image.shape[0]),
-            'mask_pixels': int(np.count_nonzero(mask)),
+            'original_mask_pixels': int(np.count_nonzero(original_mask)),
+            'effective_mask_pixels': int(np.count_nonzero(mask)),
+            'mask_grow_px': args.mask_grow_px,
+            'blend_feather_px': args.blend_feather_px,
             'mask_fraction': float(np.count_nonzero(mask) / mask.size),
         },
         'session_load_seconds': session_load_seconds,
