@@ -62,3 +62,10 @@ The owner additionally reports cuDNN 9.18 installed. The DLL location and PATH/l
 - Python 3.13.17 has not been covered by the project's Windows CI gate, which is Python 3.12.
 - No CUDA speedup, successful GPU session, or actual model benchmark has been demonstrated yet.
 - No package was installed, removed, upgraded, or changed during this checkpoint.
+
+
+## Status correction — 2026-12-23
+
+The earlier "not yet verified" conclusion in this historical checkpoint has been superseded by the completed owner-machine test sequence. CUDA Plugin EP 0.4.0 registered successfully, exposed one CUDA EP device, created the LaMa ONNX session, and executed LaMa graph nodes on the RTX 3060. The ONNX Runtime profile recorded 21,876 CUDA node events (67.8%) and 10,368 CPU node events (32.2%); summed node-event durations were 2168.47 ms CUDA and 167.52 ms CPU across four profiled inference calls. Separate unprofiled synthetic-input timings were 1.051 s, 0.261 s, and 0.238 s.
+
+This confirms CUDA execution, but does not yet establish speedup, CPU/CUDA output parity, peak VRAM/RSS, real-footage quality, end-to-end video throughput, or integration of the standalone Plugin EP registration flow into ClearMark's production LaMa backend. See `docs/archive/2026-12-23-LAMA-CUDA-REAL-INFERENCE-AND-PROFILING.md` for full evidence and interpretation.
