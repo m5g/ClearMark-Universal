@@ -2,6 +2,10 @@
 
 Run from the project root:
     python -m vwstudio.benchmark_ai --image frame.png --mask mask.png --provider auto
+
+For the ORT 1.32 CUDA Plugin EP (kept separate from production app code):
+    python -m vwstudio.benchmark_ai --image frame.png --mask mask.png \\
+        --provider CUDAPluginExecutionProvider --cuda-dir "..." --cudnn-dir "..."
 """
 from __future__ import annotations
 
@@ -20,7 +24,18 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from .ai_fill import MODEL_PATH, MODEL_SIZE, LamaInpainter, available_execution_providers, model_available
+from .ai_fill import (
+    MODEL_PATH,
+    MODEL_SIZE,
+    LamaInpainter,
+    available_execution_providers,
+    model_available,
+)
+
+
+CUDA_PLUGIN_PROVIDER = "CUDAPluginExecutionProvider"
+DEFAULT_CUDA_DIR = r"C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v13.1\bin\x64"
+DEFAULT_CUDNN_DIR = r"C:\Program Files\NVIDIA\CUDNN\v9.18\bin\13.1\x64"
 
 
 def normalize_mask(mask_image: np.ndarray) -> np.ndarray:
@@ -82,6 +97,113 @@ def process_rss_mb() -> float | None:
         return None
 
 
+class CudaPluginLamaInpainter:
+    """Benchmark-only LaMa session using ORT's CUDA Plugin EP device API.
+
+    The preprocessing/postprocessing below intentionally mirrors
+    LamaInpainter.inpaint() so CPU and CUDA timings use the same crop, mask
+    dilation, Telea prefill, 512x512 model input, and compositing semantics.
+    This class does not alter or participate in the production application.
+    """
+
+    SIZE = LamaInpainter.SIZE
+
+    def __init__(self, path: str, cuda_dir: str, cudnn_dir: str):
+        import onnxruntime as ort
+
+        if not os.path.isdir(cuda_dir):
+            raise RuntimeError(f'CUDA runtime directory does not exist: {cuda_dir}')
+        if not os.path.isdir(cudnn_dir):
+            raise RuntimeError(f'cuDNN directory does not exist: {cudnn_dir}')
+
+        # Maintainer workaround for ORT 1.32 CPU core + CUDA 13 plugin.
+        ort.cuda_version = "13.0"
+        ort.preload_dlls(cuda=True, cudnn=False, msvc=True, directory=cuda_dir)
+        ort.preload_dlls(cuda=False, cudnn=True, msvc=False, directory=cudnn_dir)
+
+        try:
+            import onnxruntime_ep_cuda as cuda_ep
+        except ImportError as exc:
+            raise RuntimeError(
+                'CUDA Plugin EP package is missing. Expected onnxruntime-ep-cuda13.'
+            ) from exc
+
+        self.plugin_ep_name = cuda_ep.get_ep_name()
+        self.plugin_library_path = cuda_ep.get_library_path()
+        if not os.path.isfile(self.plugin_library_path):
+            raise RuntimeError(f'CUDA Plugin EP library is missing: {self.plugin_library_path}')
+
+        ort.register_execution_provider_library(self.plugin_ep_name, self.plugin_library_path)
+        devices = [
+            device for device in ort.get_ep_devices()
+            if getattr(device, 'ep_name', None) == self.plugin_ep_name
+        ]
+        if not devices:
+            raise RuntimeError('CUDA Plugin EP registered but exposed no CUDA device.')
+
+        options = ort.SessionOptions()
+        options.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+        options.add_session_config_entry("session.intra_op.allow_spinning", "0")
+        options.add_session_config_entry("session.inter_op.allow_spinning", "0")
+        options.add_provider_for_devices(devices, {})
+        self.sess = ort.InferenceSession(path, sess_options=options)
+        self.session_providers = self.sess.get_providers()
+        if self.plugin_ep_name not in self.session_providers:
+            raise RuntimeError(
+                'LaMa session was created without the CUDA Plugin EP. '
+                f'Actual providers: {self.session_providers}'
+            )
+        self.provider = self.plugin_ep_name
+        self.devices = [
+            {
+                'ep_name': getattr(device, 'ep_name', None),
+                'device_type': str(getattr(device, 'device_type', None)),
+                'name': str(getattr(device, 'name', None)),
+            }
+            for device in devices
+        ]
+        self.in_img, self.in_mask = (item.name for item in self.sess.get_inputs())
+
+    def inpaint(self, img: np.ndarray, mask: np.ndarray) -> np.ndarray:
+        """Mirror LamaInpainter.inpaint(); img is BGR uint8, mask is uint8."""
+        ys, xs = np.nonzero(mask)
+        if len(xs) == 0:
+            return img.copy()
+        h, w = mask.shape
+        cx, cy = (xs.min() + xs.max()) // 2, (ys.min() + ys.max()) // 2
+        side = int(max(xs.max() - xs.min(), ys.max() - ys.min()) * 2.5) + 32
+        side = max(96, min(side, max(h, w)))
+        x0 = int(np.clip(cx - side // 2, 0, max(0, w - side)))
+        y0 = int(np.clip(cy - side // 2, 0, max(0, h - side)))
+        x1, y1 = min(w, x0 + side), min(h, y0 + side)
+
+        crop, cmask = img[y0:y1, x0:x1], mask[y0:y1, x0:x1]
+        ch, cw = cmask.shape
+        grown = cv2.dilate(cmask, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7)))
+        crop = cv2.inpaint(crop, grown, 3, cv2.INPAINT_TELEA)
+        rgb = cv2.resize(
+            cv2.cvtColor(crop, cv2.COLOR_BGR2RGB),
+            (self.SIZE, self.SIZE),
+            interpolation=cv2.INTER_CUBIC,
+        )
+        model_mask = (
+            cv2.resize(grown, (self.SIZE, self.SIZE), interpolation=cv2.INTER_LINEAR) > 0
+        ).astype(np.float32)
+        result_tensor = self.sess.run(None, {
+            self.in_img: (rgb.astype(np.float32) / 255.0).transpose(2, 0, 1)[None],
+            self.in_mask: model_mask[None, None],
+        })[0][0]
+        out = np.clip(result_tensor.transpose(1, 2, 0), 0, 255).astype(np.uint8)
+        out = cv2.cvtColor(
+            cv2.resize(out, (cw, ch), interpolation=cv2.INTER_AREA),
+            cv2.COLOR_RGB2BGR,
+        )
+        result = img.copy()
+        selected = cmask > 0
+        result[y0:y1, x0:x1][selected] = out[selected]
+        return result
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog='clearmark-lama-benchmark',
@@ -90,13 +212,18 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument('--image', required=True, help='source frame image (PNG/JPEG)')
     parser.add_argument('--mask', required=True, help='grayscale or RGB mask; white = fill, black = preserve')
     parser.add_argument('--provider', default='auto',
-                        choices=['auto', 'CUDAExecutionProvider', 'DmlExecutionProvider', 'CPUExecutionProvider'])
+                        choices=['auto', 'CUDAExecutionProvider', 'DmlExecutionProvider',
+                                 'CPUExecutionProvider', CUDA_PLUGIN_PROVIDER])
     parser.add_argument('--model', default=MODEL_PATH, help='path to lama_fp32.onnx')
     parser.add_argument('--warmup', type=int, default=1, help='untimed warm-up inferences (default: 1)')
     parser.add_argument('--runs', type=int, default=5, help='timed inferences (default: 5)')
     parser.add_argument('--output', help='save the final reconstructed frame')
     parser.add_argument('--compare-to', help='compare final output against a previous provider output')
     parser.add_argument('--report', help='write the JSON report to this path')
+    parser.add_argument('--cuda-dir', default=DEFAULT_CUDA_DIR,
+                        help='CUDA 13 runtime DLL directory for CUDA Plugin EP')
+    parser.add_argument('--cudnn-dir', default=DEFAULT_CUDNN_DIR,
+                        help='cuDNN 9 runtime DLL directory for CUDA Plugin EP')
     return parser
 
 
@@ -136,7 +263,10 @@ def main(argv=None) -> int:
     load_started = time.perf_counter()
     requested = None if args.provider == 'auto' else args.provider
     try:
-        inpainter = LamaInpainter(args.model, provider=requested)
+        if requested == CUDA_PLUGIN_PROVIDER:
+            inpainter = CudaPluginLamaInpainter(args.model, args.cuda_dir, args.cudnn_dir)
+        else:
+            inpainter = LamaInpainter(args.model, provider=requested)
     except Exception as exc:
         print(f'Could not initialize requested provider: {exc}', file=sys.stderr)
         return 3
@@ -177,6 +307,8 @@ def main(argv=None) -> int:
             return 2
 
     import onnxruntime as ort
+    session_providers = getattr(inpainter, 'session_providers', None) or inpainter.sess.get_providers()
+    is_plugin = isinstance(inpainter, CudaPluginLamaInpainter)
     report = {
         'model_path': os.path.abspath(args.model),
         'model_bytes': os.path.getsize(args.model),
@@ -185,8 +317,15 @@ def main(argv=None) -> int:
         'platform': platform.platform(),
         'requested_provider': args.provider,
         'session_primary_provider': inpainter.provider,
-        'session_providers': inpainter.sess.get_providers(),
+        'session_providers': session_providers,
         'available_providers': list(available_execution_providers()),
+        'cuda_plugin': ({
+            'plugin_ep_name': inpainter.plugin_ep_name,
+            'plugin_library_path': inpainter.plugin_library_path,
+            'devices': inpainter.devices,
+            'cuda_runtime_directory': os.path.abspath(args.cuda_dir),
+            'cudnn_directory': os.path.abspath(args.cudnn_dir),
+        } if is_plugin else None),
         'input': {
             'image': os.path.abspath(args.image),
             'mask': os.path.abspath(args.mask),
