@@ -295,3 +295,18 @@ The wheel declares no Python runtime dependencies. ONNX Runtime core is installe
 Registration uses `get_ep_name()` + `get_library_path()`, `register_execution_provider_library()`, then `get_ep_devices()` and `SessionOptions.add_provider_for_devices()`. Plugin discovery should be tested through this API rather than relying solely on the legacy provider list. Contributed-operator schema compatibility is a caveat even when the core version meets the minimum.
 
 **Assessment:** metadata and Python/platform compatibility are confirmed on paper; installation, native DLL registration, RTX 3060 device discovery, LaMa inference, actual CUDA execution and performance remain unverified. No download/install/PATH change/local project change was made. Continue read-only until explicit approval. Detailed evidence: `docs/archive/2026-12-23-CUDA-PLUGIN-EP-0.4.0-PACKAGE-METADATA.md`.
+
+
+## 11. Latest GPU milestone — 2026-12-23 (supersedes earlier unverified status)
+
+The owner's Windows machine has now passed the full CUDA Plugin EP → LaMa inference → ONNX Runtime profiling sequence. See `docs/archive/2026-12-23-LAMA-CUDA-REAL-INFERENCE-AND-PROFILING.md` for full evidence.
+
+**Confirmed:** `onnxruntime-ep-cuda13==0.4.0` installed alongside `onnxruntime==1.32.0`; plugin registration succeeds; one CUDA EP device is exposed; LaMa session creation succeeds; real synthetic-input inference succeeds; ORT trace records 21,876 CUDA node events (67.8%) and 10,368 CPU node events (32.2%). Summed node durations are CUDA 2168.47 ms (92.8%) and CPU 167.52 ms (7.2%) across the four profiled calls.
+
+**Measured unprofiled synthetic-input timings:** 1.051 s first run, then 0.261 s and 0.238 s. A separate four-run profiled sequence measured 1.115 / 0.471 / 0.457 / 0.497 s. Do not mix these runs or interpret the profiled times as benchmark speed.
+
+**Important boundary:** GPU node execution is now confirmed; GPU speedup is not yet established. The profile's event counts and summed node durations are not equivalent to end-to-end wall-clock shares. No CPU-only same-input comparison, CUDA/CPU output parity, real-footage visual acceptance, peak VRAM/RSS, or end-to-end video throughput has yet been measured. The test used synthetic image/mask tensors.
+
+**Production integration:** the standalone CUDA Plugin EP smoke/inference test is not yet integrated into ClearMark's production `LamaInpainter` provider-selection path. Existing CUDA/DirectML/CPU selection code and CPU fallback remain the production baseline until a separately tested plugin adapter is implemented.
+
+**Next execution order:** (1) same-input CPU baseline using the existing benchmark harness; (2) matching CUDA benchmark in a fresh process with output-difference metrics; (3) resource/transfer profiling, including investigation of reported 288 Memcpy nodes; (4) only then decide on production Plugin EP integration; (5) real Full-HD video quality/performance acceptance. No packaging work until backend behavior is stable.
