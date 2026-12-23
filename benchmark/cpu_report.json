@@ -1,0 +1,65 @@
+{
+  "model_path": "D:\\clearmark\\models\\lama_fp32.onnx",
+  "model_bytes": 208044816,
+  "onnxruntime_version": "1.32.0",
+  "python_version": "3.13.17",
+  "platform": "Windows-10-10.0.19045-SP0",
+  "requested_provider": "CPUExecutionProvider",
+  "session_primary_provider": "CPUExecutionProvider",
+  "session_providers": [
+    "CPUExecutionProvider"
+  ],
+  "available_providers": [
+    "CPUExecutionProvider"
+  ],
+  "input": {
+    "image": "D:\\ClearMark-Universal-Work\\benchmark\\frame.png",
+    "mask": "D:\\ClearMark-Universal-Work\\benchmark\\mask.png",
+    "width": 1920,
+    "height": 1456,
+    "mask_pixels": 25511,
+    "mask_fraction": 0.009125672504578755
+  },
+  "session_load_seconds": 2.366191599983722,
+  "warmup_seconds": [
+    1.4875520000350662
+  ],
+  "timed_runs_seconds": [
+    1.4602511000121012,
+    1.4462854000157677,
+    1.4996660000178963,
+    1.4292548999655992,
+    1.4236310999840498
+  ],
+  "latency_seconds": {
+    "min": 1.4236310999840498,
+    "median": 1.4462854000157677,
+    "mean": 1.4518176999990828,
+    "max": 1.4996660000178963
+  },
+  "process_rss_mb_before": null,
+  "process_rss_mb_after": null,
+  "nvidia_smi_before": {
+    "devices": [
+      {
+        "name": "NVIDIA GeForce RTX 3060",
+        "memory_used_mb": 1609,
+        "memory_total_mb": 12288,
+        "utilization_percent": 2
+      }
+    ]
+  },
+  "nvidia_smi_after": {
+    "devices": [
+      {
+        "name": "NVIDIA GeForce RTX 3060",
+        "memory_used_mb": 1609,
+        "memory_total_mb": 12288,
+        "utilization_percent": 2
+      }
+    ]
+  },
+  "output_sha256": "2f99d362071967e9d6451c4b32bcc49279d7d2d4ba44f9ced0f49f36a2b267b1",
+  "output_path": "D:\\ClearMark-Universal-Work\\benchmark\\result_cpu.png",
+  "comparison_to_previous_output": null
+}
