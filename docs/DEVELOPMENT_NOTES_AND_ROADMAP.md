@@ -1314,3 +1314,58 @@ Read-only review of the upstream `plugin-ep-cuda/v0.4.0` tag confirms:
 **Current status:** package metadata and Python/platform compatibility are confirmed on paper. No plugin wheel has been downloaded or installed. No registration, RTX 3060 enumeration, LaMa inference, actual CUDA kernel execution, or performance benchmark has been performed. No local machine changes or PATH changes were made. Continue read-only until explicit owner approval.
 
 Detailed record: `docs/archive/2026-12-23-CUDA-PLUGIN-EP-0.4.0-PACKAGE-METADATA.md`.
+
+
+# 2026-12-23 — Roadmap refresh: CUDA execution now confirmed
+
+This dated section is authoritative where earlier GPU status notes in this long-running document say that CUDA inference or actual GPU node execution has not yet been demonstrated. Historical research entries remain as a record of what was known at the time; this section supersedes their status conclusions.
+
+## Current GPU status
+
+**Confirmed on owner Windows x64 / RTX 3060 12 GB:**
+- `onnxruntime==1.32.0` plus owner-approved `onnxruntime-ep-cuda13==0.4.0`.
+- Process-local preload from CUDA Toolkit 13.1.115 and cuDNN 9.18 directories succeeds.
+- Plugin registration and CUDA EP device enumeration succeed.
+- LaMa `models/lama_fp32.onnx` session initializes with CUDA and CPU providers.
+- Model I/O contract: image `[batch,3,512,512]` float32; mask `[batch,1,512,512]` float32; output `[batch,3,512,512]` float32.
+- Synthetic-input inference returns finite output.
+- ORT profiling directly records CUDA node events: 21,876 CUDA (67.8%) and 10,368 CPU (32.2%). Sum of node event durations: CUDA 2168.47 ms / CPU 167.52 ms across four profiled calls.
+- Unprofiled synthetic-input timings from a separate three-run sequence: 1.051 s first run, 0.261 s and 0.238 s subsequent runs.
+
+**Not yet established:** relative speedup against CPU; CUDA-vs-CPU output parity; peak VRAM/RSS; performance on representative Full-HD frames; end-to-end video throughput; real broadcast-logo perceptual quality; production integration of the standalone Plugin EP registration flow.
+
+## Updated priority plan
+
+### P0 — benchmark correctness and backend evidence
+1. Run CPU-only benchmark using the existing `vwstudio.benchmark_ai` harness, fixed frame/mask and same LaMa model; warm up and repeat.
+2. Run matching CUDA benchmark in a fresh process with identical input and preprocessing.
+3. Save CPU/CUDA reports and outputs; compare MAE, p95/max absolute difference, changed-channel fraction and PSNR.
+4. Keep profiled and unprofiled runs separate. Treat ORT node-duration sums as trace diagnostics, not wall-clock timing.
+5. Record NVIDIA-SMI before/after snapshots; do not claim peak VRAM without sampled measurements. Do not install optional `psutil` without owner approval.
+6. Investigate graph partitioning and the previously observed 288 Memcpy nodes; identify whether transfers are material before tuning provider options.
+
+### P1 — production integration decision
+1. Review the current `vwstudio/ai_fill.py` provider architecture and keep its existing CUDA → DirectML → CPU fallback semantics intact.
+2. Design a dedicated optional Plugin EP adapter using explicit DLL preload, registration, device enumeration and `add_provider_for_devices`.
+3. Add deterministic tests for registration failure, missing DLLs, no CUDA device, session failure and fallback to CPU.
+4. Do not make the CUDA plugin a mandatory dependency. Keep the CPU distribution path independent.
+5. Only merge the adapter after CPU fallback and Windows x64 / Python 3.12 CI pass, and after the owner's Python 3.13 runtime behavior is recorded.
+
+### P2 — real media acceptance and resource measurements
+1. Use a fixed representative Full-HD source frame and user mask for quality comparison.
+2. Run a short representative video through Fast and Smart paths; inspect semi-transparent logo remnants, halos, seams, moving-object contamination, scene cuts and flicker.
+3. Measure end-to-end throughput, peak/system RAM and VRAM, audio preservation and export reliability.
+4. Validate interactive mask import, Multi-Mask intervals, effective overlay and Grow/Shrink/Feather controls in the GUI.
+
+### P3 — model and distribution work
+- Keep LaMa as baseline. MAT remains the first still-image alternative; ProPainter remains the first video-native research candidate but its non-commercial upstream license is a product gate; PowerPaint remains optional research. No candidate is approved for bundling.
+- Portable CPU, Portable NVIDIA and installer remain approved future targets, but packaging stays deferred until CPU/CUDA runtime behavior, dependency licensing and clean-machine fallback are validated.
+
+## Benchmark interpretation rules
+- Session provider list alone is not proof of actual GPU execution; the ORT profile provider field is direct evidence that graph nodes ran on CUDA.
+- Node-event count percentage is not compute-time percentage.
+- Summed node durations are not equivalent to end-to-end latency and may be affected by overlapping execution.
+- A GPU speedup claim requires matched CPU and CUDA runs on identical model/input/preprocessing, warm-up, repeated unprofiled timings and output comparison.
+- Synthetic random input proves runtime execution plumbing only, not image restoration quality.
+
+Full raw evidence: `docs/archive/2026-12-23-LAMA-CUDA-REAL-INFERENCE-AND-PROFILING.md`.
