@@ -288,21 +288,32 @@ def main(argv=None) -> int:
         return 3
     session_load_seconds = time.perf_counter() - load_started
 
+    # Expand the inference region beyond the original mask so LaMa produces
+    # actual reconstructed pixels for the outward feather band. The inpainter
+    # only replaces pixels selected by its input mask.
+    inference_mask = mask.copy()
+    if args.blend_feather_px:
+        feather_diameter = args.blend_feather_px * 2 + 1
+        feather_kernel = cv2.getStructuringElement(
+            cv2.MORPH_ELLIPSE, (feather_diameter, feather_diameter)
+        )
+        inference_mask = cv2.dilate(inference_mask, feather_kernel)
+
     warmup_seconds = []
     for _ in range(args.warmup):
         started = time.perf_counter()
-        inpainter.inpaint(image, mask)
+        inpainter.inpaint(image, inference_mask)
         warmup_seconds.append(time.perf_counter() - started)
 
     timings = []
     output = None
     for _ in range(args.runs):
         started = time.perf_counter()
-        output = inpainter.inpaint(image, mask)
+        output = inpainter.inpaint(image, inference_mask)
         timings.append(time.perf_counter() - started)
 
-    # Optional outward-only feather: keep the original mask fully restored,
-    # then fade the expanded restoration into untouched source pixels.
+    # Keep LaMa's reconstruction fully inside the original mask and fade
+    # reconstructed pixels outward into the untouched source over the band.
     if args.blend_feather_px:
         outside = (original_mask == 0).astype(np.uint8)
         distance = cv2.distanceTransform(outside, cv2.DIST_L2, 3)
@@ -366,9 +377,11 @@ def main(argv=None) -> int:
             'height': int(image.shape[0]),
             'original_mask_pixels': int(np.count_nonzero(original_mask)),
             'effective_mask_pixels': int(np.count_nonzero(mask)),
+            'inference_mask_pixels': int(np.count_nonzero(inference_mask)),
             'mask_grow_px': args.mask_grow_px,
             'blend_feather_px': args.blend_feather_px,
             'mask_fraction': float(np.count_nonzero(mask) / mask.size),
+            'inference_mask_fraction': float(np.count_nonzero(inference_mask) / inference_mask.size),
         },
         'session_load_seconds': session_load_seconds,
         'warmup_seconds': warmup_seconds,
