@@ -45,6 +45,8 @@ class FakeImageBackend:
         validate_image_request(frame_bgr, mask)
         if cancel is not None and cancel.is_set():
             raise InterruptedError("cancelled")
+        if not np.any(mask):
+            return frame_bgr.copy()
         self.calls += 1
         output = frame_bgr.copy()
         output[mask == 255] = 17
@@ -237,4 +239,14 @@ def test_fake_video_backend_observes_cancellation_and_releases_resources():
     backend.close()
     backend.close()
     assert backend.closed
+    assert backend.calls == 0
+
+
+def test_fake_image_backend_empty_mask_returns_copy_without_inference():
+    backend = FakeImageBackend()
+    frame = np.full((4, 6, 3), 123, np.uint8)
+    mask = np.zeros((4, 6), np.uint8)
+    result = backend.inpaint(frame, mask)
+    assert result is not frame
+    assert np.array_equal(result, frame)
     assert backend.calls == 0
