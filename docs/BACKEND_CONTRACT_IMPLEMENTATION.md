@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-26  
 **Branch:** `feature/mask-preview-multimask`  
-**Status:** implementation committed; local and CI test execution still pending.
+**Status:** contract implementation committed and verified locally; the separate LaMa adapter milestone is documented in `docs/LAMA_BACKEND_ADAPTER.md`.
 
 ## What was added
 
@@ -34,7 +34,7 @@
 
 ## Validation status
 
-The tests have been authored but have **not yet been executed** in the user's Windows environment or in CI. Do not treat this commit as a passing test result.
+The contract tests were run locally: `13 passed`. The full suite at that point (before adding the LaMa adapter) reported `203 passed, 1 skipped` in 20.27 seconds. These results do not cover the subsequently added LaMa adapter; see `docs/LAMA_BACKEND_ADAPTER.md` for the required adapter-specific and full regression runs.
 
 After pulling the branch, run from PowerShell:
 
@@ -50,8 +50,8 @@ If that passes, run the full suite:
 D:\clearmark\.venv\Scripts\python.exe -m pytest -q
 ```
 
-Record the exact result before designing or implementing the LaMa adapter.
+The LaMa adapter has now been added separately. Run its tests together with the existing contract tests, then run the full suite. Record the exact result before treating this adapter milestone as verified.
 
 ## Next gate
 
-Review the contract against the existing LaMa behavior and test coverage. Only after the new tests and existing regression suite pass should a separate LaMa adapter milestone be proposed. That adapter must delegate to the existing `LamaInpainter` without changing preprocessing, inference, output compositing, provider selection, or current application routing.
+The adapter milestone is now implemented in `vwstudio/lama_backend.py`. It delegates to the existing `LamaInpainter` and does not change `vwstudio/ai_fill.py`, preprocessing, inference, compositing, or application routing. The adapter-specific verification gate is documented in `docs/LAMA_BACKEND_ADAPTER.md`.
