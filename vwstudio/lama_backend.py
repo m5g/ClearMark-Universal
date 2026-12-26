@@ -41,7 +41,7 @@ class LamaBackend:
         model_version="lama_fp32.onnx",
         capabilities=frozenset({"image_inpainting", "mask_preservation"}),
         supported_devices=("cuda", "directml", "cpu"),
-        code_license="Apache-2.0 (application adapter; verify upstream components separately)",
+        code_license="see repository LICENSE",
         weights_license="verify model source terms",
     )
 
