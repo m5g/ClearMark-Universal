@@ -129,6 +129,8 @@ def validate_image_result(
 ) -> None:
     """Enforce source geometry and prevent edits outside the caller's requested mask."""
     validate_image_request(source_frame_bgr, requested_mask)
+    if result_bgr is source_frame_bgr:
+        raise BackendContractError("result_bgr must be a new array")
     shape = _validate_frame(result_bgr, label="result_bgr")
     if shape != source_frame_bgr.shape[:2]:
         raise BackendContractError("result_bgr geometry must match the source frame")
