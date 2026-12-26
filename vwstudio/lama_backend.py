@@ -145,3 +145,103 @@ class LamaBackend:
         with self._lock:
             self._inpainter = None
             self._status = None
+
+
+
+class LazyLamaInpainter:
+    """Thread-safe, lazy bridge from Processor's legacy inpainter API to LamaBackend.
+
+    The backend is initialized on the first non-empty request. If setup is
+    unavailable, the existing Telea implementation is retained as a fallback.
+    Inference failures after successful initialization are deliberately surfaced:
+    silently switching algorithms halfway through a video would make output
+    inconsistent and hide real backend faults.
+    """
+
+    def __init__(
+        self,
+        *,
+        backend_factory: Callable[[], object] | None = None,
+        telea_factory: Callable[[], object] | None = None,
+        device: DeviceRequest | None = None,
+    ) -> None:
+        self._backend_factory = backend_factory or (lambda: LamaBackend())
+        if telea_factory is None:
+            from .ai_fill import TeleaInpainter
+            telea_factory = TeleaInpainter
+        self._telea_factory = telea_factory
+        self._device = device or DeviceRequest(device="auto", allow_cpu_fallback=True)
+        self._lock = threading.RLock()
+        self._delegate: object | None = None
+        self._selected_backend: str | None = None
+        self._runtime_status: RuntimeStatus | None = None
+        self._fallback_reason: str | None = None
+
+    @property
+    def selected_backend(self) -> str | None:
+        with self._lock:
+            return self._selected_backend
+
+    @property
+    def runtime_status(self) -> RuntimeStatus | None:
+        with self._lock:
+            return self._runtime_status
+
+    @property
+    def fallback_reason(self) -> str | None:
+        with self._lock:
+            return self._fallback_reason
+
+    def _initialize_once(self) -> object:
+        with self._lock:
+            if self._delegate is not None:
+                return self._delegate
+
+            try:
+                backend = self._backend_factory()
+                validation = backend.validate()
+                if not validation.valid:
+                    detail = "; ".join(validation.messages) or "LaMa backend validation failed"
+                    raise RuntimeError(detail)
+                status = backend.initialize(self._device)
+                if not isinstance(status, RuntimeStatus) or not status.initialized:
+                    raise RuntimeError("LaMa backend did not report a successfully initialized runtime")
+                self._delegate = backend
+                self._selected_backend = "lama"
+                self._runtime_status = status
+                return backend
+            except Exception as exc:
+                self._fallback_reason = f"{type(exc).__name__}: {exc}"
+                # Preserve the old best_inpainter() fallback behavior. If even
+                # Telea cannot be constructed, let that failure reach the caller.
+                fallback = self._telea_factory()
+                self._delegate = fallback
+                self._selected_backend = "telea"
+                self._runtime_status = RuntimeStatus(
+                    requested_device=self._device.device,
+                    actual_device="cpu",
+                    provider="Telea",
+                    initialized=True,
+                )
+                return fallback
+
+    def inpaint(
+        self,
+        frame_bgr: np.ndarray,
+        mask: np.ndarray,
+        *,
+        cancel: threading.Event | None = None,
+    ) -> np.ndarray:
+        validate_image_request(frame_bgr, mask)
+        if cancel is not None and cancel.is_set():
+            raise InterruptedError("Inpainting cancelled before inference")
+        if not np.any(mask):
+            return frame_bgr.copy()
+
+        delegate = self._initialize_once()
+        if self._selected_backend == "lama":
+            result = delegate.inpaint(frame_bgr, mask, cancel=cancel)
+        else:
+            result = delegate.inpaint(frame_bgr, mask)
+        validate_image_result(frame_bgr, mask, result)
+        return result
