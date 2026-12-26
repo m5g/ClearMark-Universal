@@ -1,8 +1,8 @@
 # LaMa image backend adapter
 
-**Date:** 2026-12-26  
+**Date:** 2026-12-27  
 **Branch:** `feature/mask-preview-multimask`  
-**Status:** adapter and isolated tests committed; Windows verification pending.
+**Status:** adapter, targeted tests, and full Windows regression suite passed.
 
 ## Adapter
 
@@ -18,20 +18,24 @@
 
 - Added `tests/test_lama_backend.py` with fake inpainters; tests do not download weights or invoke ONNX Runtime.
 - Covers provider reporting, CPU fallback policy, delegation, no-op masks, cancellation, lifecycle, and outside-mask protection.
+- Targeted local Windows run:
+  `python -m pytest tests\\test_lama_backend.py tests\\test_backend_contracts.py -q`
+  → **22 passed in 0.52s**.
+- Full local Windows regression run:
+  `python -m pytest -q`
+  → **212 passed, 1 skipped in 18.96s**.
 
 ## Non-regression boundary
 
-- No GUI, pipeline, Smart Removal, preview, export, mask, LaMa preprocessing, or production CUDA code was changed.
+- No GUI, pipeline, Smart Removal, preview, export, mask, LaMa preprocessing, or production CUDA code was changed by the adapter.
 - The adapter is not yet wired into application routing or model selection.
-- The new adapter and tests still require local Windows execution and a full regression run before being accepted as verified.
+- The complete existing automated suite passed after adding the adapter. This verifies the current test suite, not visual equivalence of real LaMa output or production CUDA integration.
 
 ## Verification commands
 
 ```powershell
-cd D:\ClearMark-Universal-Work
-$env:PYTHONPATH = "D:\ClearMark-Universal-Work"
-D:\clearmark\.venv\Scripts\python.exe -m pytest tests\test_lama_backend.py tests\test_backend_contracts.py -q
-D:\clearmark\.venv\Scripts\python.exe -m pytest -q
+cd D:\\ClearMark-Universal-Work
+$env:PYTHONPATH = "D:\\ClearMark-Universal-Work"
+D:\\clearmark\\.venv\\Scripts\\python.exe -m pytest tests\\test_lama_backend.py tests\\test_backend_contracts.py -q
+D:\\clearmark\\.venv\\Scripts\\python.exe -m pytest -q
 ```
-
-Record exact output from both commands. Do not claim regression-free status until the full suite passes.
