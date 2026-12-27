@@ -6,7 +6,8 @@ Start here:
 1. `ROADMAP_MASTER.md` — complete prioritized roadmap, status, acceptance gates and non-goals.
 2. `PIPELINE_REFERENCE.md` — current end-to-end processing pipeline and invariants.
 3. `PROJECT_STATE_SNAPSHOT_2026-12-28.md` — point-in-time project state, verification evidence and immediate next action.
-4. `PROGRESS_2026-12-27.md` — chronological progress log; continue appending verified milestones, failures and decisions.
+4. `PROGRESS_2026-12-28.md` — latest chronological ProPainter runtime/GPU milestone and next gates.
+5. `PROGRESS_2026-12-27.md` — preceding chronological implementation/test log.
 
 Architecture and preservation:
 - `EXISTING_FEATURES_NON_REGRESSION.md`
