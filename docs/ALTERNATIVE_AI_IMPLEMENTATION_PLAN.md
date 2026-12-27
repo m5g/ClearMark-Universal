@@ -13,8 +13,8 @@ The latest real-video visual feedback identifies temporal instability as a prima
 
 ## Candidate order
 
-1. **E²FGVI-HQ — first video-backend prototype.** Its upstream project explicitly describes the HQ model as handling arbitrary video resolutions. It is designed for flow-guided video inpainting and is therefore directly relevant to temporal consistency. Its upstream license is CC BY-NC 4.0: research/non-commercial use only unless separate permission is obtained. Code and checkpoint terms must both be verified before any distribution.
-2. **ProPainter — second video-backend comparison.** It is a video-inpainting architecture using propagation and transformers and is directly relevant to temporal consistency. The upstream repository declares non-commercial use under NTU S-Lab License 1.0; do not assume commercial use or bundling is permitted without separate permission.
+1. **ProPainter — first video-backend prototype.** It combines optical-flow estimation/completion, frame propagation and transformer-based inpainting. This directly targets temporal consistency and should be tested first. Its upstream repository declares non-commercial use under NTU S-Lab License 1.0; do not assume commercial use or bundling is permitted without separate permission.
+2. **E²FGVI-HQ — second video-backend comparison.** Its upstream project describes the HQ model as handling arbitrary video resolutions and uses flow-guided video inpainting. Its upstream license is CC BY-NC 4.0: research/non-commercial use only unless separate permission is obtained. Code and checkpoint terms must both be verified before any distribution.
 3. **MAT — image-backend comparison, after the video prototype.** Useful to compare still-frame reconstruction quality against LaMa, but it does not solve temporal consistency by itself. Upstream code/model release is stated to be for research purposes only; verify exact code and checkpoint terms before use or distribution.
 
 Sources:
@@ -29,10 +29,10 @@ Sources:
 - Use the existing local real-video fixture and mask as the common comparison input.
 - Compare identical frame ranges, masks, source geometry, output encoding and device conditions.
 - Record original, LaMa, and each candidate result separately.
-- Evaluate temporal flicker/drift inside the mask, boundary seams/halos, moving objects, scene cuts, frame mapping, throughput, peak VRAM/RAM, startup time and cancellation.
+- Evaluate temporal flicker/drift inside the mask, boundary seams/halos, moving objects, scene cuts, frame mapping, peak VRAM/RAM, startup time and cancellation. **Quality takes priority over throughput:** slow processing is acceptable if it materially improves reconstruction. Do not downscale the source by default merely to increase speed. First investigate full-resolution processing with bounded temporal windows, chunking/overlap, memory-efficient execution and FP16 where quality remains acceptable. Any lower-resolution processing must be an explicit, separately benchmarked quality trade-off; preserve original output dimensions and do not silently resize.
 - Do not infer visual quality from unit tests or aggregate pixel-change counts.
 
-### Stage 1 — E²FGVI-HQ isolated prototype
+### Stage 1 — ProPainter isolated prototype
 - Implement it behind the existing video-backend contract in `vwstudio/backends.py`; do not adapt it to the image-only `inpaint(frame, mask)` interface.
 - Keep upstream code/dependencies isolated from the core LaMa environment where practical.
 - Prototype accepts a bounded clip/window, one effective mask per input frame, frame indices/timestamps and cancellation signal where supported.
@@ -42,11 +42,11 @@ Sources:
 - Test on a short segment first, then the full 250-frame fixture only after the short run is stable.
 - Verify code and checkpoint licenses independently. Treat as research/non-commercial only unless permission says otherwise.
 
-### Stage 2 — ProPainter comparison
+### Stage 2 — E²FGVI-HQ comparison
 - Reuse the same video-backend contract and benchmark protocol.
 - Keep optional dependencies and weights isolated.
-- ProPainter remains research-only under the upstream non-commercial restriction unless separate permission is obtained.
-- Compare against E²FGVI-HQ and LaMa using identical inputs.
+- E²FGVI-HQ remains research/non-commercial under the upstream CC BY-NC 4.0 restriction unless separate permission is obtained.
+- Compare against ProPainter and LaMa using identical inputs.
 
 ### Stage 3 — MAT image adapter
 - Implement through the image-backend contract.
