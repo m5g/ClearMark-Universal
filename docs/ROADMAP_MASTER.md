@@ -1,6 +1,6 @@
 # ClearMark-Universal — master roadmap
 
-**Updated:** 2026-12-28  
+**Updated:** 2026-12-28 (ProPainter runtime milestone)  
 **Repository:** `m5g/ClearMark-Universal-Work`  
 **Working branch:** `feature/mask-preview-multimask`  
 **Purpose:** authoritative product roadmap and stage gates. Detailed implementation evidence remains in the linked design, test, benchmark and progress documents.
@@ -120,8 +120,9 @@ Image models process a frame and mask; they are not native temporal video models
 
 ### Video backends
 Video models receive bounded clips/windows, masks, timestamps and temporal context, and return explicit input-frame mapping. Do not force them into the image `inpaint(frame, mask)` contract.
-- ProPainter — research candidate only until its upstream non-commercial licensing restriction is resolved; no commercial distribution/use assumption.
-- E²FGVI-HQ — alternative video-native candidate.
+- **ProPainter — first video-backend prototype.** Its isolated Windows/Python/CUDA runtime is now provisioned and its GPU primitives have passed a smoke test; the model itself has not yet been imported or run. Upstream code declares NTU S-Lab License 1.0 / non-commercial use only. Keep research-only until the intended-use and code/checkpoint license gates are explicitly resolved; do not bundle or redistribute.
+- **E²FGVI-HQ — second video-native candidate**, to be evaluated after the ProPainter compatibility/quality gate or sooner if ProPainter's license/technical constraints block the intended project path.
+- MAT is the later image-model comparison candidate, after the video-native candidates, because the current observed defect is temporal flicker/drift rather than still-frame quality alone.
 
 Code license and model-weight/checkpoint license must be reviewed independently. No research candidate is production-selectable or approved for bundling yet.
 
@@ -134,15 +135,25 @@ Future Model Manager: catalog/metadata, installed/invalid status, weight integri
 
 ## 6. Prioritized roadmap
 
-### P0 — visual acceptance on the real-video fixture (current)
-1. Run `tools/render_real_video_review.py` with the local LaMa model on CPU.
-2. Inspect `benchmark/real_video/result.mp4` and `comparison_sheet.png`.
-3. Inspect full-resolution originals, mask overlays and results under `benchmark/real_video/comparison/`.
-4. Evaluate mask interior, boundary, semi-transparent residue, tone shift, moving objects, scene cut and temporal flicker.
-5. Run the deterministic synthetic 16-frame multi-shot test and record its result if not already done.
-6. Reproduce any concrete visual defect with a focused test before changing production code.
+### P0 — ProPainter isolated runtime bring-up (current)
+1. Preserve the existing `.venv-propainter` at `D:\\ClearMark-Universal-Work\\.venv-propainter`; it uses CPython 3.13.18 x64 and is separate from the LaMa environment.
+2. Preserve the installed matched wheel pair: PyTorch `2.15.0+cu132` and Torchvision `0.29.2+cu132`.
+3. Record the passed local GPU smoke test: CUDA Runtime 13.2; `torch.cuda.is_available() == True`; NVIDIA GeForce RTX 3060, 12.0 GB; CUDA tensor operation passed; `torchvision.ops.deform_conv2d` executed on CUDA and returned the expected `(1, 1, 6, 6)` result.
+4. Next, obtain/inspect the upstream ProPainter source in a dedicated subdirectory and run import/compile checks in this environment. Do not install dependencies into the LaMa environment.
+5. Audit upstream source compatibility with Python 3.13, Torch 2.15/Torchvision 0.29, Windows paths and NumPy 2.x. Apply only narrow, documented compatibility patches in the isolated worker copy; keep upstream source provenance clear.
+6. Review code and each of the three checkpoints' terms independently. ProPainter's upstream NTU S-Lab non-commercial restriction remains a gate; no commercial-use or redistribution clearance is assumed.
+7. Do not allow upstream auto-download behavior. Model weights must be explicitly installed/configured after license and provenance review.
+8. Once imports and trusted checkpoints are validated, run a short source-resolution clip, first at 1920×1456 where feasible. Measure VRAM/RAM and inspect temporal stability, mask boundaries, moving objects and chunk seams. Quality outranks speed; no automatic downscaling. Prefer shorter overlapping windows and memory-aware staging before any explicit downscale experiment.
+9. Only after the short clip passes, compare ProPainter with LaMa on the same local fixture and then consider a full 250-frame render.
 
-### P1 — close quality and measurement gaps
+### P1 — baseline visual acceptance and quality/measurement gaps
+1. Run `tools/render_real_video_review.py` with the local LaMa model on CPU.
+2. Inspect `benchmark/real_video/result.mp4`, `comparison_sheet.png`, and full-resolution originals/mask overlays/results under `benchmark/real_video/comparison/`.
+3. Evaluate mask interior, boundary, semi-transparent residue, tone shift, moving objects, scene cuts and temporal flicker; retain LaMa as the control.
+4. Run the deterministic synthetic 16-frame multi-shot test and record its result if not already done.
+5. Reproduce any concrete visual defect with a focused test before changing production code.
+6. Measure peak system RAM and VRAM with a documented sampling method; current benchmark RSS was not captured because psutil was absent.
+7. Continue longer-video, repeated-preview, repeated-export, cancellation and memory-stability tests.
 1. Establish repeatable real-video visual acceptance set and retain source/mask/output samples in the private repository only where rights and size permit.
 2. Compare CPU and supported production providers on identical inputs; do not use the CUDA Plugin EP result as a production claim.
 3. Measure peak system RAM and VRAM with a documented sampling method; current benchmark RSS was not captured because psutil was absent.
@@ -157,13 +168,13 @@ Future Model Manager: catalog/metadata, installed/invalid status, weight integri
 4. Add Model Manager only after source URLs, hashes, license metadata, storage paths and offline behavior are specified.
 5. Keep optional backends isolated; failure of one model must not break LaMa or other installed models.
 
-### P3 — alternative model evaluation
-1. MAT image backend first; verify code and weights licenses, Windows compatibility, device support and resources.
-2. Compare against LaMa using fixed images/masks and visual acceptance criteria.
-3. Evaluate ZITS or PowerPaint only if MAT comparison exposes a concrete gap.
-4. Select one video-native candidate after licensing and Windows/VRAM feasibility review; evaluate E²FGVI-HQ and ProPainter only within their legal restrictions.
-5. Implement a separate temporal video contract and fake-backend tests before any video model integration.
-6. Add selector UI only after two or more real backends pass.
+### P3 — alternative model evaluation and integration
+1. Continue the ProPainter video-backend prototype only within its explicit license restrictions; pass source/import, checkpoint, short-clip and visual-quality gates before considering production integration.
+2. Evaluate **E²FGVI-HQ second** as the next video-native candidate, with independent Windows/Python/CUDA, VRAM, temporal-quality and code/weight-license checks.
+3. Evaluate **MAT later** as the first alternative image-model comparison against LaMa on fixed frames/masks.
+4. Evaluate ZITS or PowerPaint only if a measured image-quality gap remains after MAT.
+5. Implement a separate temporal video contract and fake-backend tests before any video model integration; preserve LaMa's image contract and production path.
+6. Add selector UI only after at least two real backends are implemented, licensed for the intended use and pass the same quality/non-regression gates.
 
 ### P4 — distribution and portability
 1. Stabilize CPU and production GPU paths first.
@@ -202,3 +213,45 @@ Future Model Manager: catalog/metadata, installed/invalid status, weight integri
 - `docs/archive/MASK_EDGE_FEATHER_EXPERIMENTS.md` — rejected boundary experiment evidence.
 - `docs/PROGRESS_2026-12-27.md` — chronological implementation/test log.
 - `docs/PROJECT_STATE_SNAPSHOT_2026-12-26.md` — earlier consolidated snapshot; retain as historical record.
+
+
+## 9. Latest ProPainter runtime milestone — 2026-12-28
+
+### Isolated environment created
+- Local environment: `.venv-propainter` under `D:\\ClearMark-Universal-Work`.
+- Interpreter: CPython 3.13.18, 64-bit.
+- pip: 26.3.1.
+- The environment is independent of `D:\\clearmark\\.venv`; no LaMa packages or model files were changed.
+
+### Installed runtime
+- PyTorch: `2.15.0+cu132`.
+- Torchvision: `0.29.2+cu132`.
+- CUDA runtime reported by PyTorch: 13.2.
+- NumPy: 2.5.5.
+- Pip installation completed successfully.
+
+### User-reported GPU smoke test — passed
+The user ran the diagnostic in the isolated environment and reported:
+```
+PyTorch: 2.15.0+cu132
+Torchvision: 0.29.2+cu132
+CUDA runtime: 13.2
+CUDA available: True
+GPU: NVIDIA GeForce RTX 3060
+VRAM: 12.0 GB
+CUDA tensor test: torch.Size([1, 1, 16, 16])
+deform_conv2d: torch.Size([1, 1, 6, 6])
+GPU TEST: PASSED
+```
+This confirms that the selected PyTorch/Torchvision pair imports, detects the RTX 3060, executes a CUDA tensor operation and runs the required compiled torchvision `deform_conv2d` operator on CUDA. It is a runtime-primitives smoke test only.
+
+### Not yet completed
+- ProPainter source checkout/import/compile.
+- Upstream dependency installation and compatibility audit.
+- Checkpoint provenance/license review and explicit local installation.
+- ProPainter model construction or inference.
+- Full-resolution short-clip, temporal-consistency, memory, or visual comparison tests.
+- No ProPainter backend code has been integrated into the ClearMark app; no selector/UI changes have been made.
+
+### Next exact action
+Inspect/obtain the upstream ProPainter source in a dedicated model-runtime directory, then run read-only import/compile checks in `.venv-propainter`. Keep all model-specific dependencies and any compatibility patches isolated. Do not download checkpoints or permit implicit upstream downloads until the license/provenance gate is documented.
