@@ -152,14 +152,12 @@ Future Model Manager: catalog/metadata, installed/invalid status, weight integri
 3. Evaluate mask interior, boundary, semi-transparent residue, tone shift, moving objects, scene cuts and temporal flicker; retain LaMa as the control.
 4. Run the deterministic synthetic 16-frame multi-shot test and record its result if not already done.
 5. Reproduce any concrete visual defect with a focused test before changing production code.
-6. Measure peak system RAM and VRAM with a documented sampling method; current benchmark RSS was not captured because psutil was absent.
-7. Continue longer-video, repeated-preview, repeated-export, cancellation and memory-stability tests.
-1. Establish repeatable real-video visual acceptance set and retain source/mask/output samples in the private repository only where rights and size permit.
-2. Compare CPU and supported production providers on identical inputs; do not use the CUDA Plugin EP result as a production claim.
-3. Measure peak system RAM and VRAM with a documented sampling method; current benchmark RSS was not captured because psutil was absent.
-4. Inspect CPU fallback behavior, initialization latency, provider truthfulness, cancellation limits and preview/export concurrency.
-5. Investigate mask-boundary tone/seam artifacts without changing pixels outside the effective mask unless visual evidence supports the method.
-6. Run longer-video, repeated-preview, repeated-export, cancellation and memory-stability tests.
+6. Establish a repeatable visual acceptance set and retain source/mask/output samples in the private repository only where rights and size permit.
+7. Compare CPU and supported production providers on identical inputs; do not use the CUDA Plugin EP result as a production claim.
+8. Measure peak system RAM and VRAM with a documented sampling method; current benchmark RSS was not captured because psutil was absent.
+9. Inspect CPU fallback behavior, initialization latency, provider truthfulness, cancellation limits and preview/export concurrency.
+10. Investigate mask-boundary tone/seam artifacts without changing pixels outside the effective mask unless visual evidence supports the method.
+11. Run longer-video, repeated-preview, repeated-export, cancellation and memory-stability tests.
 
 ### P2 — harden model backend platform
 1. Expand adapter tests and error normalization (including invalid timestamps/types and output mapping edge cases).
@@ -211,7 +209,8 @@ Future Model Manager: catalog/metadata, installed/invalid status, weight integri
 - `docs/PROCESSOR_REAL_VIDEO_FIXTURE_TEST.md` — user-supplied real-video test.
 - `docs/REAL_VIDEO_VISUAL_REVIEW_RENDER.md` — diagnostic MP4 and comparison-frame renderer.
 - `docs/archive/MASK_EDGE_FEATHER_EXPERIMENTS.md` — rejected boundary experiment evidence.
-- `docs/PROGRESS_2026-12-27.md` — chronological implementation/test log.
+- `docs/PROGRESS_2026-12-28.md` — latest chronological ProPainter runtime/GPU milestone.
+- `docs/PROGRESS_2026-12-27.md` — preceding chronological implementation/test log.
 - `docs/PROJECT_STATE_SNAPSHOT_2026-12-26.md` — earlier consolidated snapshot; retain as historical record.
 
 
