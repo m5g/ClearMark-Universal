@@ -70,7 +70,7 @@ Local path: `benchmark/real_video/`.
 - Opt-in test: `tests/test_processor_real_video_fixture.py`.
 - Instructions: `docs/PROCESSOR_REAL_VIDEO_FIXTURE_TEST.md`.
 - Test streams the 250 frames through Processor/Smart Removal, compares against a second decode for exact outside-mask preservation, counts changed pixels inside the mask, records elapsed time/throughput, and forces one real LaMa CPU inference through the same lazy backend.
-- Test has not yet been run locally. No quality/performance conclusion is available.
+- User-reported local run passed: 1 passed in 492.21s; 250 frames processed in 489.71s (0.51 fps), 9,031,045 cumulative changed mask pixels, actual provider `CPUExecutionProvider`. This verifies the integration test path, not perceptual quality.
 
 ## Immediate next action
 Continue the isolated ProPainter runtime bring-up without changing the LaMa environment:
@@ -80,7 +80,7 @@ Continue the isolated ProPainter runtime bring-up without changing the LaMa envi
 4. Review the upstream code license and each checkpoint's terms/provenance before downloading weights; do not allow automatic downloads.
 5. After the legal/runtime gate, run a short source-resolution clip and inspect temporal consistency and memory use.
 
-The LaMa real-video visual review remains open as the baseline comparison task. See `docs/ROADMAP_MASTER.md` for the current priority order and acceptance gates.
+The LaMa real-video visual review remains open as the baseline comparison task; the next action on that track is to render and inspect the diagnostic MP4/comparison sheet. See `docs/ROADMAP_MASTER.md` for the current priority order and acceptance gates.
 
 ## Current pipeline and future direction
 See `docs/PIPELINE_REFERENCE.md` for current end-to-end data flow and invariants.
