@@ -171,3 +171,18 @@ User-reported diagnostic passed:
 - `torchvision.ops.deform_conv2d` executed successfully on CUDA, output shape `(1, 1, 6, 6)`.
 
 This verifies the isolated GPU runtime and the compiled operator only. ProPainter source import, upstream dependencies, checkpoint loading, actual video inference and temporal quality remain untested. No LaMa environment or production app code was changed. See `docs/PROGRESS_2026-12-28.md` for the chronological record.
+
+
+## Upstream source audit constraints — 2026-12-28
+
+The current official upstream implementation was reviewed. Adapter requirements confirmed:
+- Keep the working Torch/Torchvision versions pinned; audit/install the remaining requirements separately rather than applying upstream `requirements.txt` wholesale.
+- Avoid upstream `inference_propainter.py` as a production integration surface because it owns decoding/output policy and automatically downloads checkpoints via `load_file_from_url`.
+- Instantiate the model components through a dedicated worker and pass explicit local checkpoint paths for RAFT, recurrent flow completion and ProPainter.
+- Preserve FP32 as the initial quality baseline; FP16 is opt-in and must pass side-by-side quality checks before use.
+- Make mask dilation an explicit adapter parameter with a documented default/zero-dilation option; never silently alter the user's custom mask.
+- Replace upstream truncation-to-multiple-of-eight with reversible padding and exact crop-back. Add geometry tests for sizes not divisible by eight and for the 1920×1456 real fixture.
+- Treat subvideo length, neighbor length and reference stride as quality/memory parameters. Test overlapping chunk boundaries for temporal seams.
+- Upstream NTU S-Lab License 1.0 declares non-commercial use only. Resolve intended-use and checkpoint-license/provenance before integrating or distributing.
+
+Source audit does not establish that the model imports or runs on Windows/Python 3.13; that remains the next technical gate.
