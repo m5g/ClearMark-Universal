@@ -121,7 +121,7 @@ At the time this compatibility checkpoint was first written, `.venv-propainter` 
 
 Current official PyTorch Windows installation guidance lists Python 3.10–3.14 as supported. The current PyTorch release compatibility matrix lists PyTorch 2.16 with Python >=3.11 and CUDA 13.2 as its stable CUDA configuration. However, the exact Windows Torch/Torchvision pairing for ProPainter's compiled `deform_conv2d` operator must be verified, rather than assuming the newest Torch package is automatically the right pair.
 
-A conservative first candidate for a ProPainter compatibility trial is:
+The initial compatibility candidate selected for the trial was:
 - CPython 3.13 x64 (already provisioned);
 - PyTorch 2.15.0;
 - Torchvision 0.29.2;
@@ -129,14 +129,14 @@ A conservative first candidate for a ProPainter compatibility trial is:
 
 The 2.15.0 / 0.29.2 pairing and CUDA 13.2 wheel channel are documented in the PyTorch release ecosystem; CUDA 13 wheels require a sufficiently recent NVIDIA driver and support Turing-or-newer GPUs. The user's RTX 3060 is Ampere, and the reported NVIDIA driver is 617.42, so the hardware generation and driver version appear suitable. The locally installed CUDA Toolkit 13.1 does not itself determine the PyTorch wheel runtime; PyTorch's selected wheel dependencies supply their own CUDA runtime components.
 
-This is a candidate, not an installation decision or a claim that upstream ProPainter is already compatible. Before installing, verify that pip can resolve the exact Windows `win_amd64` / `cp313` wheels in the isolated environment. After installation, test:
+The following checks were the planned acceptance tests for that candidate. The wheel installation and CUDA/deform-convolution smoke tests have since passed as recorded below; upstream ProPainter compatibility is still unverified:
 1. `torch` and `torchvision` import and version pairing;
 2. `torch.cuda.is_available()`, GPU name and CUDA runtime reported by Torch;
 3. `torchvision.ops.deform_conv2d` on a small CUDA tensor;
 4. ProPainter imports and model construction;
 5. official checkpoint loading from explicit trusted local files.
 
-Do not install PyTorch 2.16 merely because it is the newest stable release until its exact Windows Torchvision pairing and ProPainter compatibility are confirmed. If 2.15 fails on a concrete upstream API incompatibility, evaluate the newer matched pair or a separate Python 3.12 environment; do not modify LaMa or silently downgrade the existing environment.
+Do not change the working 2.15/0.29 environment merely to chase a newer release. If a concrete upstream API incompatibility blocks ProPainter, evaluate a matched newer Torch/Torchvision pair or a separate Python 3.12 environment; do not modify LaMa or silently downgrade the existing environment.
 
 Official references checked:
 - PyTorch Windows install guide: https://docs.pytorch.org/get-started/
