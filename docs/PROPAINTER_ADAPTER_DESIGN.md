@@ -143,3 +143,13 @@ Official references checked:
 - PyTorch release compatibility matrix: https://github.com/pytorch/pytorch/blob/main/RELEASE.md
 - PyTorch 2.15 wheel announcement and CUDA 13.2 notes: https://github.com/googlecolab/colabtools/issues/6191
 - ProPainter upstream README: https://github.com/sczhou/ProPainter/blob/main/README.md
+
+
+### Isolated PyTorch installation result — 2026-12-28
+
+The user installed the candidate wheel pair successfully in `.venv-propainter`:
+- `torch==2.15.0+cu132` (Windows CPython 3.13 x64 wheel; downloaded wheel size reported 2,108.3 MB);
+- `torchvision==0.29.2+cu132`;
+- NumPy 2.5.5 and pip-resolved runtime dependencies.
+
+Pip reported `Successfully installed`; no install errors were shown. This confirms wheel installation only. CUDA device discovery, GPU tensor execution, `torchvision.ops.deform_conv2d`, ProPainter import/model compatibility and checkpoint loading are not yet tested. Do not describe CUDA as working until the next runtime diagnostic passes. LaMa's environment was not modified.
