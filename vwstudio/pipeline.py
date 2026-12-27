@@ -9,7 +9,7 @@ from typing import Callable, Iterator
 import cv2
 import numpy as np
 
-from .ai_fill import best_inpainter
+from .lama_backend import LazyLamaInpainter
 from .logo_removal import LogoRegion, LogoRemover
 from .media import Cancelled, FrameReader, VideoInfo, VideoWriter, validate_output_container
 from .smart_fill import LOOKAHEAD, SmartRemover, clean_frame_at
@@ -38,7 +38,9 @@ class Processor:
     @property
     def inpainter(self):
         if self._inpainter is None:
-            self._inpainter = best_inpainter()
+            # Keep Processor construction cheap: the LaMa model/runtime is
+            # initialized only when Smart Removal first needs it.
+            self._inpainter = LazyLamaInpainter()
         return self._inpainter
 
     def _finish(self, frame: np.ndarray, with_watermark: bool) -> np.ndarray:
