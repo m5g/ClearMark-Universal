@@ -36,7 +36,7 @@ def test_processor_smart_removal_uses_real_local_lama(tmp_path, monkeypatch):
     frame[..., 1] = (yy * 2 + 40) % 256
     frame[..., 2] = (xx + 80) % 256
     frame[96:144, 128:192] = (20, 20, 20)
-    source_before = frame.copy()
+    original_frame = frame.copy()
 
     video_path = str(tmp_path / "single_frame.avi")
     writer = cv2.VideoWriter(
@@ -85,7 +85,7 @@ def test_processor_smart_removal_uses_real_local_lama(tmp_path, monkeypatch):
     assert inpainter.runtime_status.provider == "CPUExecutionProvider"
     assert result.shape == source_before.shape
     assert result.dtype == np.uint8
-    assert np.array_equal(frame, source_before), "Processor modified the caller's source frame"
+    assert np.array_equal(frame, original_frame), "Processor modified the caller's source frame"
 
     requested_mask = np.zeros((height, width), dtype=bool)
     requested_mask[96:144, 128:192] = True
