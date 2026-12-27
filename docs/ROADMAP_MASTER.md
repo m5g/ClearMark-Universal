@@ -62,7 +62,7 @@ The architecture may grow to support selectable image and video models, but this
 - Latest focused Processor lazy-inpainter tests: **23 passed, 127 deselected in 3.60s**.
 - Latest focused Smart Removal subset: **23 passed, 127 deselected in 3.34s**.
 - Real-model single-frame Processor → Smart Removal → LaMa CPU smoke test: **1 passed in 4.54s**.
-- The newly added user-supplied real-video test has not yet been run.
+- User-supplied real-video CPU integration test: **1 passed in 492.21s**; 250 frames, 489.71s measured processing time, 0.51 fps, 9,031,045 cumulative changed mask pixels, actual provider `CPUExecutionProvider` (user-reported local Windows run).
 
 ## 3. Current real-video fixture and immediate gate
 
@@ -82,7 +82,7 @@ Instructions: `docs/PROCESSOR_REAL_VIDEO_FIXTURE_TEST.md`.
 
 The test streams all frames through `Processor.frames()` / Smart Removal, checks output geometry and exact preservation outside the mask against a second decode of the same compressed source, counts changed pixels inside the mask, and reports elapsed time/throughput. It also forces one explicit LaMa inference through the same Processor-owned lazy backend, because temporal recovery may cover the logo completely in some frames.
 
-**Immediate next action:** user pulls the latest branch and runs the opt-in test with the local LaMa model on CPU. Record the exact result. Do not claim visual quality, throughput, or model necessity from test design alone. After it passes, produce selected output frames or a short review render for human visual inspection of seams, tone, residual logo and temporal stability.
+**Immediate next action:** render a visual review MP4 and representative original/mask/result frames using `tools/render_real_video_review.py`. Outputs are written under `benchmark/real_video/`. The render is a diagnostic path and does not change production code. Human visual inspection is still required; the integration test alone does not establish perceptual quality.
 
 The separate deterministic synthetic 16-frame multi-shot test is also present at `tests/test_processor_real_video_lama.py` and should be run/recorded if it has not already been executed locally.
 
@@ -134,12 +134,13 @@ Future Model Manager: catalog/metadata, installed/invalid status, weight integri
 
 ## 6. Prioritized roadmap
 
-### P0 — finish the real-video CPU verification (current)
-1. Pull and run `tests/test_processor_real_video_fixture.py` using the local LaMa ONNX model and CPU provider.
-2. Record result, frame count, elapsed time, throughput, mask-change count, actual provider and any failure trace.
-3. Run the deterministic synthetic 16-frame multi-shot test and record its result.
-4. Review representative output frames visually: mask interior, boundary, semi-transparent residue, tone shift, moving objects, scene cut and temporal flicker.
-5. If a concrete defect appears, reproduce it with a focused test before changing production code.
+### P0 — visual acceptance on the real-video fixture (current)
+1. Run `tools/render_real_video_review.py` with the local LaMa model on CPU.
+2. Inspect `benchmark/real_video/result.mp4` and `comparison_sheet.png`.
+3. Inspect full-resolution originals, mask overlays and results under `benchmark/real_video/comparison/`.
+4. Evaluate mask interior, boundary, semi-transparent residue, tone shift, moving objects, scene cut and temporal flicker.
+5. Run the deterministic synthetic 16-frame multi-shot test and record its result if not already done.
+6. Reproduce any concrete visual defect with a focused test before changing production code.
 
 ### P1 — close quality and measurement gaps
 1. Establish repeatable real-video visual acceptance set and retain source/mask/output samples in the private repository only where rights and size permit.
@@ -197,6 +198,7 @@ Future Model Manager: catalog/metadata, installed/invalid status, weight integri
 - `docs/PROCESSOR_REAL_LAMA_SMOKE_TEST.md` — real single-frame CPU smoke test.
 - `docs/PROCESSOR_REAL_VIDEO_LAMA_TEST.md` — deterministic synthetic multi-frame test.
 - `docs/PROCESSOR_REAL_VIDEO_FIXTURE_TEST.md` — user-supplied real-video test.
+- `docs/REAL_VIDEO_VISUAL_REVIEW_RENDER.md` — diagnostic MP4 and comparison-frame renderer.
 - `docs/archive/MASK_EDGE_FEATHER_EXPERIMENTS.md` — rejected boundary experiment evidence.
 - `docs/PROGRESS_2026-12-27.md` — chronological implementation/test log.
 - `docs/PROJECT_STATE_SNAPSHOT_2026-12-26.md` — earlier consolidated snapshot; retain as historical record.
