@@ -214,6 +214,22 @@ Future Model Manager: catalog/metadata, installed/invalid status, weight integri
 - `docs/PROJECT_STATE_SNAPSHOT_2026-12-26.md` — earlier consolidated snapshot; retain as historical record.
 
 
+### Upstream source audit — 2026-12-28
+
+The current official `sczhou/ProPainter` main branch was reviewed through its README, requirements, license, model implementation, RAFT wrapper, download utility and inference script.
+
+Confirmed integration implications:
+- The upstream dependency list includes `av`, `addict`, `einops`, `future`, `numpy`, `scipy`, `opencv-python`, `matplotlib`, `scikit-image`, `imageio-ffmpeg`, `pyyaml`, `requests`, `timm` and `yapf`, plus Torch/Torchvision minimums. Do not blindly install the upstream requirements file: keep the already-working matched Torch/Torchvision pair pinned and install/audit the remaining dependencies individually.
+- Upstream inference uses `torchvision.io.read_video`, PIL frame resizing, RAFT flow, recurrent flow completion and the ProPainter generator.
+- The script rounds width and height down to multiples of 8 even when no resize was requested, then restores output size. The ClearMark adapter must preserve all original pixels and dimensions; implement explicit reversible padding/cropping rather than silently discarding bottom/right rows or columns. The 1920×1456 fixture is divisible by 8 in width but 1456 is not (remainder 0? 1456 / 8 = 182 exactly); still add odd/non-multiple geometry tests.
+- Upstream applies mask dilation (default 4 pixels) and flow-mask dilation, so the adapter must make this behavior explicit and align it with ClearMark's user-authored mask semantics; no unannounced dilation.
+- Upstream defaults to FP32; FP16 is optional. Preserve FP32 as the first quality baseline; compare FP16 only as a separate measured experiment.
+- Long-video memory controls include neighbor length, reference stride and subvideo length. Chunk boundaries/overlap must be validated for temporal seams.
+- The official inference script calls a helper that automatically downloads three checkpoints when absent. ClearMark must bypass this script path and require explicit, validated local checkpoint paths.
+- The official repository's S-Lab License 1.0 explicitly limits use/redistribution to non-commercial purposes; commercial use requires contacting the authors. Code and checkpoints must each be reviewed. No assumption of commercial clearance or redistribution permission.
+
+The next local action is a shallow source-only clone into a research folder outside the ClearMark working tree. Do not install dependencies or weights yet.
+
 ## 9. Latest ProPainter runtime milestone — 2026-12-28
 
 ### Isolated environment created
