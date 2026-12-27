@@ -33,6 +33,10 @@ Sources:
 - Do not infer visual quality from unit tests or aggregate pixel-change counts.
 
 ### Stage 1 — ProPainter isolated prototype
+- Follow `docs/PROPAINTER_ADAPTER_DESIGN.md`: a host-side `VideoInpaintingBackend` adapter communicates with a persistent worker in a dedicated Python environment. Do not import PyTorch/torchvision into the core/LaMa process, and do not install or modify dependencies in the existing LaMa environment.
+- Keep all source decoding, masks, timeline intervals, frame mapping, audio, encoding and export orchestration in ClearMark; the worker performs temporal inference only.
+- Use explicit checkpoint paths and validate all three required weights before initialization; disable upstream automatic weight downloads.
+- Start with FP32 at source resolution and a short synthetic/real clip. Tune temporal windows and overlap before considering any explicit downscale experiment.
 - Implement it behind the existing video-backend contract in `vwstudio/backends.py`; do not adapt it to the image-only `inpaint(frame, mask)` interface.
 - Keep upstream code/dependencies isolated from the core LaMa environment where practical.
 - Prototype accepts a bounded clip/window, one effective mask per input frame, frame indices/timestamps and cancellation signal where supported.
