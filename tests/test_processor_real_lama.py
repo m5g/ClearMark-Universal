@@ -49,6 +49,14 @@ def test_processor_smart_removal_uses_real_local_lama(tmp_path, monkeypatch):
     finally:
         writer.release()
 
+    # Compare against the decoded video frame, not the pre-encode array:
+    # MJPG is lossy and changes pixels across the whole frame.
+    capture = cv2.VideoCapture(video_path)
+    ok, decoded_frame = capture.read()
+    capture.release()
+    assert ok and decoded_frame is not None, "Could not read the temporary test video"
+    source_before = decoded_frame.copy()
+
     # Inject only the model path/device into the real lazy wrapper. Processor's
     # actual lazy-inpainter property and Smart Removal route remain under test.
     monkeypatch.setattr(
