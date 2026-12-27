@@ -93,6 +93,7 @@ Initialization/validation failures are reported before processing begins. The ru
 ## Upstream-specific facts to account for
 
 - Upstream inference uses PyTorch/torchvision and imports RAFT, recurrent flow completion and ProPainter model modules.
+- The upstream README's reference environment is Conda with Python 3.8; it lists CUDA >=9.2, PyTorch >=1.7.1 and torchvision >=0.8.2. These are broad minimums, not a verified modern Windows/CUDA compatibility matrix. Before creating the isolated environment, verify a mutually compatible 64-bit Windows Python, PyTorch, torchvision and CUDA wheel set; do not blindly install the newest releases or assume the README's Linux-oriented setup works unchanged on Windows.
 - The reference script loads three checkpoints: `raft-things.pth`, `recurrent_flow_completion.pth` and `ProPainter.pth`.
 - The reference script automatically downloads missing checkpoints. ClearMark must not inherit that behavior: all three checkpoint paths must be configured and validated before runtime initialization.
 - The reference script resizes processing dimensions to multiples of eight and resizes output back. This behavior must be isolated and tested, especially for 1920×1456 (height is not divisible by eight).
