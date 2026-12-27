@@ -73,17 +73,37 @@ Local path: `benchmark/real_video/`.
 - Test has not yet been run locally. No quality/performance conclusion is available.
 
 ## Immediate next action
-Pull latest private branch and run:
-```powershell
-cd D:\ClearMark-Universal-Work
-git pull --ff-only
-$env:PYTHONPATH = "D:\ClearMark-Universal-Work"
-$env:CLEARMARK_RUN_REAL_LAMA = "1"
-$env:CLEARMARK_LAMA_MODEL_PATH = "D:\clearmark\models\lama_fp32.onnx"
-D:\clearmark\.venv\Scripts\python.exe -m pytest tests\test_processor_real_video_fixture.py -q -s -rs
-```
-Then remove the two environment variables and share the full output. Do not modify production code before reviewing the result.
+Continue the isolated ProPainter runtime bring-up without changing the LaMa environment:
+1. Inspect/obtain upstream ProPainter source in a dedicated directory.
+2. Run import/compile checks using `.venv-propainter`.
+3. Audit Python 3.13, Torch 2.15/Torchvision 0.29, Windows and NumPy 2.x compatibility.
+4. Review the upstream code license and each checkpoint's terms/provenance before downloading weights; do not allow automatic downloads.
+5. After the legal/runtime gate, run a short source-resolution clip and inspect temporal consistency and memory use.
+
+The LaMa real-video visual review remains open as the baseline comparison task. See `docs/ROADMAP_MASTER.md` for the current priority order and acceptance gates.
 
 ## Current pipeline and future direction
 See `docs/PIPELINE_REFERENCE.md` for current end-to-end data flow and invariants.
 See `docs/ROADMAP_MASTER.md` for priorities, acceptance gates, model expansion, packaging and explicit non-goals.
+
+
+## ProPainter isolated runtime checkpoint — 2026-12-28
+
+A separate local environment was created at `D:\\ClearMark-Universal-Work\\.venv-propainter`:
+- CPython 3.13.18 x64.
+- pip 26.3.1.
+- PyTorch 2.15.0+cu132.
+- Torchvision 0.29.2+cu132.
+- PyTorch-reported CUDA runtime 13.2.
+- NumPy 2.5.5.
+
+User-reported GPU smoke test passed:
+- CUDA available: True.
+- GPU: NVIDIA GeForce RTX 3060.
+- VRAM: 12.0 GB.
+- CUDA tensor computation succeeded.
+- `torchvision.ops.deform_conv2d` executed successfully and returned shape `(1, 1, 6, 6)`.
+
+Scope: this verifies the isolated Torch/Torchvision CUDA runtime and the compiled torchvision operator used by ProPainter. It does **not** yet verify ProPainter source imports, model construction, checkpoint loading, video inference, visual quality, or memory requirements. The LaMa environment and production application were not modified.
+
+The latest detailed roadmap and next gates are in `docs/ROADMAP_MASTER.md`; the adapter design and compatibility caveats remain in `docs/PROPAINTER_ADAPTER_DESIGN.md`.
