@@ -117,7 +117,7 @@ No GUI model selector is part of this prototype. LaMa remains unchanged and rema
 
 ## Windows runtime compatibility checkpoint — 2026-12-28
 
-The dedicated environment has been created locally at `.venv-propainter` with CPython 3.13.18 x64. `pip 26.3.1` is installed in that environment. No Torch/Torchvision packages, ProPainter source checkout or model weights have been installed/downloaded. The LaMa environment remains untouched.
+At the time this compatibility checkpoint was first written, `.venv-propainter` had CPython 3.13.18 x64 and `pip 26.3.1`, but no Torch/Torchvision packages, ProPainter source checkout or model weights. The subsequent installation and GPU smoke-test results are recorded below. The LaMa environment remains untouched.
 
 Current official PyTorch Windows installation guidance lists Python 3.10–3.14 as supported. The current PyTorch release compatibility matrix lists PyTorch 2.16 with Python >=3.11 and CUDA 13.2 as its stable CUDA configuration. However, the exact Windows Torch/Torchvision pairing for ProPainter's compiled `deform_conv2d` operator must be verified, rather than assuming the newest Torch package is automatically the right pair.
 
@@ -153,3 +153,21 @@ The user installed the candidate wheel pair successfully in `.venv-propainter`:
 - NumPy 2.5.5 and pip-resolved runtime dependencies.
 
 Pip reported `Successfully installed`; no install errors were shown. This confirms wheel installation only. CUDA device discovery, GPU tensor execution, `torchvision.ops.deform_conv2d`, ProPainter import/model compatibility and checkpoint loading are not yet tested. Do not describe CUDA as working until the next runtime diagnostic passes. LaMa's environment was not modified.
+
+
+## Runtime installation and GPU smoke-test result — 2026-12-28
+
+The user created the dedicated `.venv-propainter` and installed:
+- CPython 3.13.18 x64;
+- pip 26.3.1;
+- PyTorch 2.15.0+cu132;
+- Torchvision 0.29.2+cu132;
+- NumPy 2.5.5.
+
+User-reported diagnostic passed:
+- PyTorch reports CUDA Runtime 13.2 and `torch.cuda.is_available() == True`;
+- GPU is NVIDIA GeForce RTX 3060, 12.0 GB;
+- CUDA tensor computation succeeded;
+- `torchvision.ops.deform_conv2d` executed successfully on CUDA, output shape `(1, 1, 6, 6)`.
+
+This verifies the isolated GPU runtime and the compiled operator only. ProPainter source import, upstream dependencies, checkpoint loading, actual video inference and temporal quality remain untested. No LaMa environment or production app code was changed. See `docs/PROGRESS_2026-12-28.md` for the chronological record.
