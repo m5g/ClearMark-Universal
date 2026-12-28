@@ -274,7 +274,13 @@ def main() -> int:
         frames_output.mkdir(exist_ok=True)
         for index, (source, generated_path) in enumerate(
                 zip(original_frames, generated_paths)):
-            roi_result = read_rgb(generated_path)
+            # The base inference script writes PNG frames after a BGR2RGB
+            # conversion, although its in-memory arrays are RGB. OpenCV's
+            # imread returns the original numeric channel order here; do not
+            # apply another channel swap before compositing.
+            roi_result = cv2.imread(str(generated_path), cv2.IMREAD_COLOR)
+            if roi_result is None:
+                raise RuntimeError(f"Could not read generated ROI frame: {generated_path}")
             if roi_result.shape[:2] != (crop_size[1], crop_size[0]):
                 raise RuntimeError(
                     f"ROI result size mismatch at frame {index}: {roi_result.shape[:2]}"
