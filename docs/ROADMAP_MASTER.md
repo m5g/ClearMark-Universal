@@ -1,6 +1,6 @@
 # ClearMark-Universal — master roadmap
 
-**Updated:** 2026-12-28 (ProPainter runtime milestone)  
+**Updated:** 2026-12-28 (ProPainter CUDA diagnostic milestone)  
 **Repository:** `m5g/ClearMark-Universal-Work`  
 **Working branch:** `feature/mask-preview-multimask`  
 **Purpose:** authoritative product roadmap and stage gates. Detailed implementation evidence remains in the linked design, test, benchmark and progress documents.
@@ -136,15 +136,15 @@ Future Model Manager: catalog/metadata, installed/invalid status, weight integri
 ## 6. Prioritized roadmap
 
 ### P0 — ProPainter isolated runtime bring-up (current)
-1. Preserve the existing `.venv-propainter` at `D:\\ClearMark-Universal-Work\\.venv-propainter`; it uses CPython 3.13.18 x64 and is separate from the LaMa environment.
-2. Preserve the installed matched wheel pair: PyTorch `2.15.0+cu132` and Torchvision `0.29.2+cu132`.
-3. Record the passed local GPU smoke test: CUDA Runtime 13.2; `torch.cuda.is_available() == True`; NVIDIA GeForce RTX 3060, 12.0 GB; CUDA tensor operation passed; `torchvision.ops.deform_conv2d` executed on CUDA and returned the expected `(1, 1, 6, 6)` result.
-4. Next, obtain/inspect the upstream ProPainter source in a dedicated subdirectory and run import/compile checks in this environment. Do not install dependencies into the LaMa environment.
-5. Audit upstream source compatibility with Python 3.13, Torch 2.15/Torchvision 0.29, Windows paths and NumPy 2.x. Apply only narrow, documented compatibility patches in the isolated worker copy; keep upstream source provenance clear.
-6. Review code and each of the three checkpoints' terms independently. ProPainter's upstream NTU S-Lab non-commercial restriction remains a gate; no commercial-use or redistribution clearance is assumed.
-7. Do not allow upstream auto-download behavior. Model weights must be explicitly installed/configured after license and provenance review.
-8. Once imports and trusted checkpoints are validated, run a short source-resolution clip, first at 1920×1456 where feasible. Measure VRAM/RAM and inspect temporal stability, mask boundaries, moving objects and chunk seams. Quality outranks speed; no automatic downscaling. Prefer shorter overlapping windows and memory-aware staging before any explicit downscale experiment.
-9. Only after the short clip passes, compare ProPainter with LaMa on the same local fixture and then consider a full 250-frame render.
+1. Preserve `.venv-propainter` at `D:\\ClearMark-Universal-Work\\.venv-propainter`; CPython 3.13.18 x64, separate from the LaMa environment.
+2. Preserve the matched PyTorch `2.15.0+cu132` / Torchvision `0.29.2+cu132` pair and the passed RTX 3060 CUDA/deform-convolution smoke tests.
+3. Official source, imports, checkpoints and model construction have been validated in the isolated environment. The full-resolution 40-frame FP32 inference has **not** passed.
+4. A half-resolution RAFT inference patch successfully produced full-resolution flow tensors for the 1920×1456 fixture; this is a research-only modification and requires quality comparison before acceptance.
+5. Full-resolution Flow Completion repeatedly failed in CUDA decoder operations. The CPU-staged experiment moved long-lived RAFT flow tensors and frame/mask tensors to system RAM, preserving FP32, source resolution, default temporal padding (5) and the model architecture, but still failed in the first chunk with `CUDA driver error: device not ready / Failed to create GPU mapping`.
+6. After that failure, the user measured 10.99 GiB free of 12 GiB VRAM and a successful CUDA matrix operation. This rules out a persistent CUDA outage at the time of the health check, but does not identify the failure's exact cause.
+7. Current next action: run the instrumented diagnostic version in `docs/PROPPAINTER_CUDA_FAILURE_DIAGNOSTICS.md`. It synchronizes and logs tensor shapes, dtype/device, free VRAM, allocated/reserved/peak memory immediately before/after `forward_bidirect_flow` and `combine_flow`, and captures a failure snapshot.
+8. Do not change precision, resolution, RAFT algorithm, temporal padding or model weights during this diagnostic rerun. Do not infer visual quality or production readiness from a successful memory diagnostic.
+9. ProPainter upstream code uses the NTU S-Lab non-commercial license; code and each checkpoint require independent review. No bundling, redistribution or commercial-use clearance is assumed.
 
 ### P1 — baseline visual acceptance and quality/measurement gaps
 1. Run `tools/render_real_video_review.py` with the local LaMa model on CPU.
@@ -208,6 +208,7 @@ Future Model Manager: catalog/metadata, installed/invalid status, weight integri
 - `docs/PROCESSOR_REAL_VIDEO_LAMA_TEST.md` — deterministic synthetic multi-frame test.
 - `docs/PROCESSOR_REAL_VIDEO_FIXTURE_TEST.md` — user-supplied real-video test.
 - `docs/REAL_VIDEO_VISUAL_REVIEW_RENDER.md` — diagnostic MP4 and comparison-frame renderer.
+- `docs/PROPPAINTER_CUDA_FAILURE_DIAGNOSTICS.md` — synchronized CUDA failure diagnostics and controlled rerun procedure.
 - `docs/archive/MASK_EDGE_FEATHER_EXPERIMENTS.md` — rejected boundary experiment evidence.
 - `docs/PROGRESS_2026-12-28.md` — latest chronological ProPainter runtime/GPU milestone.
 - `docs/PROGRESS_2026-12-27.md` — preceding chronological implementation/test log.
@@ -270,3 +271,16 @@ This confirms that the selected PyTorch/Torchvision pair imports, detects the RT
 
 ### Next exact action
 Inspect/obtain the upstream ProPainter source in a dedicated model-runtime directory, then run read-only import/compile checks in `.venv-propainter`. Keep all model-specific dependencies and any compatibility patches isolated. Do not download checkpoints or permit implicit upstream downloads until the license/provenance gate is documented.
+
+
+## 10. ProPainter CUDA failure diagnostic update — 2026-12-28
+
+The first CPU-staged Flow Completion run failed in the first 10-flow input window (core 5 flows + upstream-preserving 5-flow right padding), during a CUDA Conv2d decoder operation. The user's subsequent health check reported 10.99 GiB free VRAM and a successful CUDA tensor operation. The failure is therefore intermittent/stage-specific in the available evidence; its root cause remains undetermined.
+
+The experimental script now synchronizes CUDA and records tensor metadata plus free/total/allocated/reserved/peak VRAM before and after Flow Completion's bidirectional forward pass and flow-combination stage. It records a failure snapshot and re-raises the original exception. This instrumentation does not change model inputs or inference semantics.
+
+The revised script and controlled rerun instructions are committed in:
+- `tools/propainter_experiments/inference_propainter_memory.py`
+- `docs/PROPPAINTER_CUDA_FAILURE_DIAGNOSTICS.md`
+
+The user has not yet run this diagnostic revision. No inference success or quality claim is made.
