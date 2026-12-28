@@ -31,6 +31,41 @@ def imwrite(img, file_path, params=None, auto_mkdir=True):
 
 
 # resize frames
+
+
+def cuda_diagnostic(label, device, tensors=None):
+    """Print synchronized CUDA and tensor diagnostics without changing inference."""
+    print(f"\n[CUDA DIAGNOSTIC] {label}", flush=True)
+    if tensors:
+        for name, tensor in tensors.items():
+            if tensor is None:
+                print(f"  {name}: None", flush=True)
+            else:
+                print(
+                    f"  {name}: shape={tuple(tensor.shape)}, dtype={tensor.dtype}, "
+                    f"device={tensor.device}, numel={tensor.numel():,}",
+                    flush=True
+                )
+    if not torch.cuda.is_available():
+        print("  CUDA unavailable", flush=True)
+        return
+    try:
+        torch.cuda.synchronize(device)
+        free_bytes, total_bytes = torch.cuda.mem_get_info(device)
+        allocated = torch.cuda.memory_allocated(device) / (1024 ** 3)
+        reserved = torch.cuda.memory_reserved(device) / (1024 ** 3)
+        peak = torch.cuda.max_memory_allocated(device) / (1024 ** 3)
+        print(
+            f"  VRAM: free={free_bytes/(1024**3):.2f} GiB / "
+            f"total={total_bytes/(1024**3):.2f} GiB; "
+            f"allocated={allocated:.2f} GiB; reserved={reserved:.2f} GiB; "
+            f"peak_allocated={peak:.2f} GiB",
+            flush=True
+        )
+    except Exception as exc:
+        print(f"  CUDA telemetry failed: {type(exc).__name__}: {exc}", flush=True)
+
+
 def resize_frames(frames, size=None):    
     if size is not None:
         out_size = size
@@ -383,10 +418,55 @@ if __name__ == '__main__':
                 f"pad_left={pad_len_s}, pad_right={pad_len_e}"
             )
 
-            pred_flows_bi_sub, _ = fix_flow_complete.forward_bidirect_flow(
-                (flow_f_sub, flow_b_sub), flow_mask_sub)
-            pred_flows_bi_sub = fix_flow_complete.combine_flow(
-                (flow_f_sub, flow_b_sub), pred_flows_bi_sub, flow_mask_sub)
+            # Explicit synchronization and snapshots isolate failures to a
+            # specific CUDA stage. These diagnostics do not alter model inputs.
+            cuda_diagnostic(
+                f"chunk {chunk_index}/{chunk_count}: BEFORE forward_bidirect_flow",
+                device,
+                {
+                    "flow_forward": flow_f_sub,
+                    "flow_backward": flow_b_sub,
+                    "flow_mask": flow_mask_sub,
+                },
+            )
+            try:
+                pred_flows_bi_sub, _ = fix_flow_complete.forward_bidirect_flow(
+                    (flow_f_sub, flow_b_sub), flow_mask_sub)
+                cuda_diagnostic(
+                    f"chunk {chunk_index}/{chunk_count}: AFTER forward_bidirect_flow",
+                    device,
+                    {
+                        "pred_forward": pred_flows_bi_sub[0],
+                        "pred_backward": pred_flows_bi_sub[1],
+                    },
+                )
+                pred_flows_bi_sub = fix_flow_complete.combine_flow(
+                    (flow_f_sub, flow_b_sub), pred_flows_bi_sub, flow_mask_sub)
+                cuda_diagnostic(
+                    f"chunk {chunk_index}/{chunk_count}: AFTER combine_flow",
+                    device,
+                    {
+                        "completed_forward": pred_flows_bi_sub[0],
+                        "completed_backward": pred_flows_bi_sub[1],
+                    },
+                )
+            except Exception as exc:
+                print(
+                    f"\n[CUDA FAILURE] chunk {chunk_index}/{chunk_count}; "
+                    f"stage=Flow Completion forward/combine; "
+                    f"exception={type(exc).__name__}: {exc}",
+                    flush=True,
+                )
+                cuda_diagnostic(
+                    f"chunk {chunk_index}/{chunk_count}: FAILURE SNAPSHOT",
+                    device,
+                    {
+                        "flow_forward": flow_f_sub,
+                        "flow_backward": flow_b_sub,
+                        "flow_mask": flow_mask_sub,
+                    },
+                )
+                raise
 
             keep_end = e_f - s_f - pad_len_e
             pred_flows_f_cpu.append(
