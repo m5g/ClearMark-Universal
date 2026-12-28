@@ -181,6 +181,10 @@ def main() -> int:
     parser.add_argument("--raft_iter", type=int, default=20)
     parser.add_argument("--save_fps", type=int, default=25)
     parser.add_argument("--flow_fp16", action="store_true")
+    parser.add_argument(
+        "--plan_only", action="store_true",
+        help="Calculate ROI and write preview/metadata without launching ProPainter."
+    )
     args = parser.parse_args()
 
     if args.roi_margin < 0:
@@ -214,6 +218,27 @@ def main() -> int:
     print(f"  ROI size: {roi_width}x{roi_height} ({roi_pixels:,} pixels)", flush=True)
     print(f"  Spatial area: {roi_pixels / full_pixels * 100:.1f}% of full frame", flush=True)
     print(f"  Context margin requested: {args.roi_margin}px", flush=True)
+
+    if args.plan_only:
+        plan = {
+            "frame_count": len(frame_paths),
+            "source_width": width,
+            "source_height": height,
+            "roi_bounds_xyxy": [x0, y0, x1, y1],
+            "roi_width": roi_width,
+            "roi_height": roi_height,
+            "roi_area_percent": round(roi_pixels / full_pixels * 100.0, 3),
+            "roi_margin_pixels": args.roi_margin,
+            "plan_only": True,
+        }
+        (output_dir / "roi_metadata.json").write_text(
+            json.dumps(plan, indent=2), encoding="utf-8"
+        )
+        print("\nPLAN ONLY: no model was loaded and no GPU inference was launched.")
+        print(f"  Preview: {output_dir / 'roi_preview.png'}")
+        print(f"  Union mask: {output_dir / 'roi_mask_union.png'}")
+        print(f"  Metadata: {output_dir / 'roi_metadata.json'}")
+        return 0
 
     inference_script = Path(args.inference_script).resolve()
     if not inference_script.is_file():
