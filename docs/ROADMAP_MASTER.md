@@ -1,6 +1,6 @@
 # ClearMark-Universal — master roadmap
 
-**Updated:** 2026-12-28 (ProPainter CUDA diagnostic milestone)  
+**Updated:** 2026-12-29 (ProPainter Flow Completion FP16 diagnostic milestone)  
 **Repository:** `m5g/ClearMark-Universal-Work`  
 **Working branch:** `feature/mask-preview-multimask`  
 **Purpose:** authoritative product roadmap and stage gates. Detailed implementation evidence remains in the linked design, test, benchmark and progress documents.
@@ -143,8 +143,12 @@ Future Model Manager: catalog/metadata, installed/invalid status, weight integri
 - User-reported diagnostics reached 13.64 GiB peak allocated and 0 GiB free at the largest window. Treat Windows WDDM allocator/reservation figures as diagnostic signals, not exact physical-memory accounting.
 - The existing upstream-style `--fp16` flag is broad: RAFT runs FP32, but the post-RAFT frame/mask/flow tensors, Flow Completion network and ProPainter generator are all converted to FP16. It is not a Flow Completion-only experiment.
 - Added separate research entry point `tools/propainter_experiments/inference_propainter_flow_fp16.py` with `--flow_fp16`: only Flow Completion weights and chunk inputs use FP16; RAFT and downstream image propagation/ProPainter remain FP32. Completed flows are converted back to FP32 before downstream stages. It retains CPU staging and the default padding.
-- This new script has been committed but has **not yet been copied locally, syntax-checked, run, or visually evaluated**. The next gate is local `py_compile` and `--help`, then the same 40-frame full-resolution fixture using `--flow_fp16 --subvideo_length 1 --flow_pad 5`.
-- FP16 changes Flow Completion numerics; a successful render must be compared with FP32 for temporal stability, boundaries and chunk seams. It is not a quality-neutral or production-approved change.
+- The user copied `tools/propainter_experiments/inference_propainter_flow_fp16.py` locally; file size 28,339 bytes. Local `py_compile` and `--help` both passed.
+- User ran the same 40-frame 1920×1456 fixture with `--flow_fp16 --subvideo_length 1 --flow_pad 5`. Chunks with 6, 7, 8, 9 and 10 input flows completed Flow Completion forward/combine. Chunk 6, with the full middle window of 11 flows, failed in the Flow Completion decoder Conv2d path with `CUDA driver error: device not ready / Failed to create GPU mapping`.
+- At failure the diagnostic reported 0.00 GiB free, 8.30 GiB allocated, 10.91 GiB reserved and 10.19 GiB peak allocated. Peak allocated rose with window length from 7.21 GiB (6 flows) to 9.73 GiB (10 flows). Treat Windows WDDM allocator figures as diagnostics, not exact physical-memory accounting.
+- Scoped FP16 therefore improved the number of completed temporal-window sizes relative to the prior FP32 CPU-staged run, but did not complete the full clip. The failure remains associated with the 11-flow middle window and Flow Completion decoder; no persistent driver defect is established.
+- No completed output video or visual-quality result exists. FP16 changes Flow Completion numerics and remains research-only; RAFT and downstream ProPainter were kept FP32 in this experiment.
+- Next: do not repeat the identical run. Preserve 1920×1456. Assess a spatially tiled/staged Flow Completion strategy that preserves temporal context, or design an explicitly labeled reduced-padding comparison (reduced temporal context is a quality trade-off, not a neutral fix).
 
 1. Preserve `.venv-propainter` at `D:\\ClearMark-Universal-Work\\.venv-propainter`; CPython 3.13.18 x64, separate from the LaMa environment.
 2. Preserve the matched PyTorch `2.15.0+cu132` / Torchvision `0.29.2+cu132` pair and the passed RTX 3060 CUDA/deform-convolution smoke tests.
