@@ -312,3 +312,6 @@ A separate ProPainter ROI wrapper has been prepared:
 - Compare 256/384/512-pixel margins only after the first prototype passes syntax and preview checks. A smaller ROI is not automatically better: RAFT/Flow Completion/ProPainter spatial context and crop-edge boundary conditions matter.
 - This is distinct from spatial Flow Completion tiling. ROI reduces the spatial dimensions for the complete model pipeline; tiling only partitions Flow Completion's spatial computation.
 - No local validation, inference, memory measurement or visual-quality result has yet been reported. Do not mark ROI as validated or production-ready.
+
+
+ROI prototype validation gate update: the wrapper now has `--plan_only`, which writes the ROI preview, union mask and metadata without loading the model or using the GPU. Require this preview check before launching inference.
