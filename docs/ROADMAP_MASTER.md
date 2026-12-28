@@ -136,6 +136,16 @@ Future Model Manager: catalog/metadata, installed/invalid status, weight integri
 ## 6. Prioritized roadmap
 
 ### P0 — ProPainter isolated runtime bring-up (current)
+
+#### Latest diagnostic and scoped precision experiment — 2026-12-29
+- The instrumented FP32 run with `subvideo_length=1`, `flow_pad=5` processed early Flow Completion chunks but failed at chunk 15 during decoder upsampling with `CUDA_ERROR_OUT_OF_MEMORY` / `cuMemSetAccess`.
+- Core size 1 still produces a middle temporal window of 11 flows (1 core + 5 left + 5 right padding). The effective window, not the core alone, determines the decoder working set.
+- User-reported diagnostics reached 13.64 GiB peak allocated and 0 GiB free at the largest window. Treat Windows WDDM allocator/reservation figures as diagnostic signals, not exact physical-memory accounting.
+- The existing upstream-style `--fp16` flag is broad: RAFT runs FP32, but the post-RAFT frame/mask/flow tensors, Flow Completion network and ProPainter generator are all converted to FP16. It is not a Flow Completion-only experiment.
+- Added separate research entry point `tools/propainter_experiments/inference_propainter_flow_fp16.py` with `--flow_fp16`: only Flow Completion weights and chunk inputs use FP16; RAFT and downstream image propagation/ProPainter remain FP32. Completed flows are converted back to FP32 before downstream stages. It retains CPU staging and the default padding.
+- This new script has been committed but has **not yet been copied locally, syntax-checked, run, or visually evaluated**. The next gate is local `py_compile` and `--help`, then the same 40-frame full-resolution fixture using `--flow_fp16 --subvideo_length 1 --flow_pad 5`.
+- FP16 changes Flow Completion numerics; a successful render must be compared with FP32 for temporal stability, boundaries and chunk seams. It is not a quality-neutral or production-approved change.
+
 1. Preserve `.venv-propainter` at `D:\\ClearMark-Universal-Work\\.venv-propainter`; CPython 3.13.18 x64, separate from the LaMa environment.
 2. Preserve the matched PyTorch `2.15.0+cu132` / Torchvision `0.29.2+cu132` pair and the passed RTX 3060 CUDA/deform-convolution smoke tests.
 3. Official source, imports, checkpoints and model construction have been validated in the isolated environment. The full-resolution 40-frame FP32 inference has **not** passed.
