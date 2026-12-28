@@ -1,6 +1,6 @@
 # ClearMark-Universal — master roadmap
 
-**Updated:** 2026-12-29 (ProPainter Flow Completion FP16 diagnostic milestone)  
+**Updated:** 2026-12-29 (ProPainter spatial tiling experiment prepared)  
 **Repository:** `m5g/ClearMark-Universal-Work`  
 **Working branch:** `feature/mask-preview-multimask`  
 **Purpose:** authoritative product roadmap and stage gates. Detailed implementation evidence remains in the linked design, test, benchmark and progress documents.
@@ -148,7 +148,8 @@ Future Model Manager: catalog/metadata, installed/invalid status, weight integri
 - At failure the diagnostic reported 0.00 GiB free, 8.30 GiB allocated, 10.91 GiB reserved and 10.19 GiB peak allocated. Peak allocated rose with window length from 7.21 GiB (6 flows) to 9.73 GiB (10 flows). Treat Windows WDDM allocator figures as diagnostics, not exact physical-memory accounting.
 - Scoped FP16 therefore improved the number of completed temporal-window sizes relative to the prior FP32 CPU-staged run, but did not complete the full clip. The failure remains associated with the 11-flow middle window and Flow Completion decoder; no persistent driver defect is established.
 - No completed output video or visual-quality result exists. FP16 changes Flow Completion numerics and remains research-only; RAFT and downstream ProPainter were kept FP32 in this experiment.
-- Next: do not repeat the identical run. Preserve 1920×1456. Assess a spatially tiled/staged Flow Completion strategy that preserves temporal context, or design an explicitly labeled reduced-padding comparison (reduced temporal context is a quality trade-off, not a neutral fix).
+- Added research-only `tools/propainter_experiments/inference_propainter_flow_fp16_tiled.py` (commit `2c39a587ba0fc4739288f5661692dfab2c9ff575`). It keeps the full temporal window and source resolution, runs Flow Completion on spatial tile crops with a configurable halo, and stitches only tile cores on CPU. Initial proposed test: `--flow_fp16 --subvideo_length 1 --flow_pad 5 --flow_tile_size 512 --flow_tile_halo 448`.
+- Tiling changes spatial boundary conditions; the halo is not a proven receptive-field bound, so tile seams and flow continuity must be visually evaluated. The script has not yet been copied locally, syntax-checked or run. Next gate: copy the complete file, run `py_compile` and `--help`, then decide whether to run the full 40-frame fixture.
 
 1. Preserve `.venv-propainter` at `D:\\ClearMark-Universal-Work\\.venv-propainter`; CPython 3.13.18 x64, separate from the LaMa environment.
 2. Preserve the matched PyTorch `2.15.0+cu132` / Torchvision `0.29.2+cu132` pair and the passed RTX 3060 CUDA/deform-convolution smoke tests.
