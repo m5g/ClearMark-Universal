@@ -299,3 +299,16 @@ The revised script and controlled rerun instructions are committed in:
 - `docs/PROPPAINTER_CUDA_FAILURE_DIAGNOSTICS.md`
 
 The user has not yet run this diagnostic revision. No inference success or quality claim is made.
+
+
+## 11. Mask-Aware ROI inference research — 2026-12-29
+
+A separate ProPainter ROI wrapper has been prepared:
+- `tools/propainter_experiments/run_propainter_mask_roi.py`
+- It derives one stable ROI from the union of user masks across the sequence, expands it by a configurable context margin, aligns the crop to multiples of 8, runs the existing Flow Completion-only FP16 inference entry point on cropped frames/masks, then restores the result into the original full-resolution frames.
+- The first prototype is image-sequence-folder only and is research-only. It does not alter production ClearMark or existing ProPainter scripts.
+- Initial test proposal: 512-pixel margin, Flow Completion FP16, core chunk 1, temporal padding 5.
+- Key acceptance checks: ROI contains every active mask; context is sufficient; memory reduction is measurable; no unacceptable artifacts at ROI boundaries; mask-region quality and temporal consistency are visually acceptable; all pixels outside the ROI remain unchanged.
+- Compare 256/384/512-pixel margins only after the first prototype passes syntax and preview checks. A smaller ROI is not automatically better: RAFT/Flow Completion/ProPainter spatial context and crop-edge boundary conditions matter.
+- This is distinct from spatial Flow Completion tiling. ROI reduces the spatial dimensions for the complete model pipeline; tiling only partitions Flow Completion's spatial computation.
+- No local validation, inference, memory measurement or visual-quality result has yet been reported. Do not mark ROI as validated or production-ready.
