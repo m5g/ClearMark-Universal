@@ -321,3 +321,6 @@ ROI experiment update (2026-12-29): the user reviewed the plan-only previews and
 
 
 ROI experiment status update (2026-12-29): the user reports that the first 40-frame inference using a 128-pixel requested margin completed successfully, including full-frame compositing. Output MP4, PNG frame sequence, model-frame directory, and ROI metadata were produced under `benchmark/propainter_test/roi_inference_128`. This is a successful short-fixture execution milestone only. Visual quality, temporal consistency, ROI-boundary artifacts, color correctness, outside-ROI pixel preservation, runtime and peak VRAM still require validation before any conclusion about suitability or production integration.
+
+
+Direct-video ROI workflow prototype (2026-12-29): added `tools/propainter_experiments/run_propainter_video_roi.py` (commit `e9770f8b4dd5a2615484f37c660a81d2474dcadf`). It accepts a video file, processes only temporary ROI crops, composites into a full-resolution H.264 output, and attempts to preserve original audio by stream copy with AAC-LC fallback. It avoids permanent full-resolution PNG sequences and removes temporary files by default. This is a research prototype only: local syntax/runtime, frame-count/FPS, disk/RAM, audio-sync, and visual validation are still required. Start with a short MP4 fixture before the complete 250-frame source.
