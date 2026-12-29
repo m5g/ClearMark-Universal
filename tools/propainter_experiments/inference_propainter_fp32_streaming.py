@@ -133,6 +133,19 @@ def main() -> int:
         # Do not move full updated sequences or completed flows back to CUDA.
         # Feature propagation gathers only its current neighborhood below.
 
+        # Preserve the upstream feature-propagation/output setup. These lines
+        # originally followed image propagation and were part of the replaced
+        # source range, so they must be recreated here.
+        ori_frames = frames_inp
+        comp_frames = [None] * video_length
+        neighbor_stride = args.neighbor_length // 2
+        if neighbor_stride <= 0:
+            raise ValueError("--neighbor_length must be at least 2")
+        if video_length > args.subvideo_length:
+            ref_num = args.subvideo_length // args.ref_stride
+        else:
+            ref_num = -1
+
 '''
     text = text[:start] + streaming_image_prop + text[end:]
 
