@@ -207,3 +207,18 @@ Implementation discrepancy found:
 2. If the video codec path needs 16-pixel dimensions, pad the encoded transport frame externally and crop decoded ROI frames back to 720×344 before ProPainter/compositing. Do not change the model's canonical ROI.
 3. Add a geometry assertion/logging step that prints mask bbox, requested margin, aligned ROI bounds, and final ProPainter input dimensions; fail if the canonical baseline unexpectedly changes.
 4. Separately fix and smoke-test the adapter's escaped-newline source anchor.
+
+
+## 12. Canonical ROI code correction — 2026-12-30
+
+Implemented on `feature/mask-preview-multimask`:
+
+- `run_propainter_video_roi_no_png.py`: removed the second outward expansion to 16-pixel boundaries. The wrapper now keeps the exact 8-pixel-aligned bounds returned by `align_roi()`, validates the bounds, calculates the non-zero mask bounding box, and logs mask bbox, requested margin, final ROI bounds, and model input dimensions.
+- `inference_propainter_fp32_streaming.py`: corrected the reader-replacement anchor to search for actual newline characters rather than a literal backslash-n sequence.
+- The adapter now passes `macro_block_size=1` to the ProPainter MP4 writer for the inpaint output (and masked preview when that writer is present), preventing imageio-ffmpeg from silently padding the 720×344 output to 720×352. The processing crop itself remains 720×344.
+
+Commits:
+- `25742a2cc65c07b681bf06ac14bc83a3937501ce` — `fix: preserve canonical ProPainter ROI geometry`
+- `4522c2ae45bfd52bb94f597fe6df7d1be9cf12e4` — `fix: preserve exact ROI dimensions in ProPainter adapter`
+
+**Validation status:** code edits are committed, but no local execution or smoke test has been run from this session. Next verify the adapter anchor against the checked-out upstream source, run a short FFV1 → ProPainter → ROI MP4 test, and confirm the decoded model output is exactly 720×344 before compositing. Then compare a short ROI result against the full-frame baseline. Do not start the 750-frame run yet.
