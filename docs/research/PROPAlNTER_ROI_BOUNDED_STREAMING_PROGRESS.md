@@ -245,3 +245,14 @@ This is a smoke test only. It does not establish full-frame-vs-ROI quality equiv
 - Fix commits: `d08945f61c255d4fa1fc35d7e9df1698e79408bb`, followed by regex escaping correction `13d80c37ed380e1e34818c97f7362cee57a2b82e`.
 - This failure occurred before model loading/inference; it provides no CUDA, model-quality, or ROI-output result.
 - Next: pull the branch updates locally, remove the partial non-empty output directory (retain the validated `source40.mkv`), and rerun the same 40-frame wrapper command. Do not start the 750-frame benchmark.
+
+
+## 15. Smoke-test blocker: ProPainter package import path — 2026-12-30
+
+- After the reader-boundary fix, the 40-frame run progressed into execution of the upstream inference script but stopped immediately at its first model import:
+  `ModuleNotFoundError: No module named 'model'` for `model.modules.flow_comp_raft`.
+- This is a Python import-path integration error, before model loading, CUDA inference, or any quality test. It is not evidence of an RTX 3060/VRAM limitation.
+- Root cause: the adapter executes the upstream inference source with `exec(compile(...))`; that does not automatically add the separate ProPainter checkout containing the `model/`, `utils/`, and `core/` packages to `sys.path`.
+- Adapter fix committed: `4aaeabdabc519feb03ee5b3568d445e11aa8d24a`. Before executing the patched source, it now locates the checkout by checking `PROPAINTER_ROOT`, the adapter/source ancestry, the current working directory ancestry, and the known research checkout `D:/ProPainter-Research`. It validates the presence of `model/modules/flow_comp_raft.py`, prepends the discovered root to `sys.path`, and prints the selected root. If not found, it raises a diagnostic error explaining how to set `PROPAINTER_ROOT`.
+- No model weights were loaded and no inference ran in this attempt. Keep the 40-frame smoke test; do not start the 750-frame benchmark.
+- Next: pull the fix and rerun the same 40-frame command. Confirm the log prints `ProPainter package root: D:\\ProPainter-Research` (or the actual detected checkout) and observe the next stage. Diagnose any subsequent error from its exact traceback.
