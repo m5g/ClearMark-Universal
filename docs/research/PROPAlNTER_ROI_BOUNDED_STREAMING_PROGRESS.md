@@ -133,3 +133,40 @@ Run progressively longer tests, including the 750-frame / 30-second benchmark. R
 Continue inspecting the mask-loading and temporal-window code in `inference_propainter_flow_fp16.py` (especially `read_mask`, `get_ref_index`, mask dilation, `neighbor_length`, `ref_stride`, and `flow_pad`). Then implement and validate spatial ROI in isolation before combining it with bounded temporal streaming.
 
 **No source code has been changed as part of this progress update.**
+
+## 9. Progress update — 2026-12-30
+
+### Additional temporal and mask findings
+
+Further inspection of `inference_propainter_flow_fp16.py` established:
+
+- `read_mask()` duplicates a single input mask across the requested video length and creates separate dilated masks for flow estimation and image inpainting. The current CLI default for `mask_dilation` is 4; do not silently change this when comparing ROI and full-frame output.
+- `get_ref_index()` uses global reference frames at the configured stride when `ref_num=-1`. For longer videos it selects a bounded set of references around the local temporal window.
+- Current defaults include `neighbor_length=10`, `ref_stride=10`, `subvideo_length=80`, `flow_pad=5`, and `raft_iter=20`. Image Propagation uses a core window up to 80 frames with 10-frame temporal padding on either side.
+- Feature Propagation advances in steps of 5 frames and evaluates overlapping local neighborhoods (up to 11 frames with the current defaults). A frame can receive multiple predictions; the original implementation blends successive contributions 50/50 and converts the result to uint8. Finalization must preserve contribution order and wait for the last contributing window.
+- The current RAFT chunk heuristic chooses a different chunk size for 1920-wide full frames and 720-wide ROI frames. Keep this variable controlled in ROI-vs-full-frame quality experiments so that the comparison isolates the spatial crop.
+
+### Adapter and storage status
+
+The existing adapter remains an intermediate experiment, not bounded streaming. It still retains complete decoded frame sequences and several full-length CPU tensors. The checkpoint experiment also exposed a serious storage hazard: saving tensor slices that share a large backing storage can serialize far more data than the visible slice. Where a tensor checkpoint is genuinely required, create an independent copy (for example, detach + clone with contiguous memory format) and verify the resulting file size. Do not checkpoint full FP32 video tensors as a routine strategy.
+
+### 750-frame benchmark / I/O blocker
+
+- Benchmark remains `source30.mp4`: 1920×1456, 25 FPS, 750 frames.
+- The earlier 750-frame attempt exhausted available SSD space during Image Propagation because of oversized intermediate checkpoints. Those experimental outputs/checkpoints were subsequently removed; do not assume they are available for resume.
+- FFV1 lossless ROI encoding was successful in the recent pipeline experiment, but the installed Torchvision 0.29.2+cu132 build did not expose `torchvision.io.read_video`, so the corresponding decode compatibility test failed.
+- This is an I/O integration blocker, not evidence of a ProPainter quality or GPU-memory limitation. The intended direction remains incremental FFmpeg decode/encode; avoid building the final pipeline around `torchvision.io.read_video`.
+
+### Gist source review boundary
+
+The supplied Secret Gist (`m5g/31bf111d28ff96adb34c99e5a2417c37`) was opened, but its complete raw 3,041-line content could not be retrieved through the available web/connector interfaces. The visible excerpt of `model/propainter.py` confirms that `InpaintGenerator.forward()` encodes masked RGB plus mask channels, separates local and reference features, scales completed flows and masks for feature propagation, then applies the feature propagation / transformer / decoding path for local-frame outputs. This is a partial inspection only; do not treat the whole Gist as audited. No unverified details from unseen sections are recorded as facts.
+
+### Revised next actions
+
+1. Resolve the FFmpeg-to-ProPainter incremental frame input path without depending on `torchvision.io.read_video`.
+2. Validate the fixed 720×344 ROI (margin 128) against a full-frame baseline using identical FP32 settings and controlled RAFT chunking.
+3. Inspect the remaining Gist/model implementation sections only when the source text is available; focus on the exact Image Propagation and Feature Propagation internals and their temporal dependencies.
+4. Only after spatial quality is accepted, implement bounded temporal retention and direct incremental MP4 output.
+5. Re-run the 750-frame benchmark only after the storage/checkpoint behavior and available disk space have been checked.
+
+**This update records research and test status only. No ProPainter source code or ClearMark application code was changed.**
