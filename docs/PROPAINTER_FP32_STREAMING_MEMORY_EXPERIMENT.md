@@ -9,7 +9,8 @@ Keep the existing ProPainter inference math and FP32 precision while reducing pe
 ## New research adapter
 
 - `tools/propainter_experiments/inference_propainter_fp32_streaming.py`
-- Commit: `cd78b7efdff21d8efd8ad93b7030853b2748c6a1`
+- Initial commit: `cd78b7efdff21d8efd8ad93b7030853b2748c6a1`
+- Follow-up fix: `58e83d6a1534f3bc8d2c41fdb6aae3a991cef0d7` (restores feature-propagation/output setup variables that were inside the replaced source range).
 - Intended to be placed beside the audited `inference_propainter_flow_fp16.py`.
 - It reads the original inference source, verifies expected anchor blocks, applies narrowly scoped in-memory source transformations, and executes the transformed code.
 - The original inference script is not modified.
@@ -36,8 +37,11 @@ Suggested output folder:
 
 ## Important status and limitations
 
-- This is a new, unexecuted research implementation at commit time.
-- It has NOT yet been syntax-checked on the user's Windows environment, run on the 250-frame source, or visually evaluated.
+- Windows validation so far: Python syntax compilation completed with no output (success), and `--help` displayed the upstream CLI correctly.
+- The first full 250-frame FP32 streaming run completed all 250 Image Propagation windows with CUDA allocated memory reported at about 2.04 GiB, then stopped before Feature Propagation with `NameError: neighbor_stride is not defined`.
+- Root cause: the source transformation replaced the original setup block containing `ori_frames`, `comp_frames`, `neighbor_stride`, and `ref_num`, but the adapter had not recreated those variables.
+- Fixed in follow-up commit `58e83d6a1534f3bc8d2c41fdb6aae3a991cef0d7` by restoring that setup after streaming Image Propagation.
+- The corrected adapter has NOT yet been downloaded to the user's Windows environment, syntax-checked there, or rerun. No output video has been produced or visually evaluated.
 - It preserves the original ProPainter model calls and temporal windows, but moving tensors between CPU and GPU can expose implementation/runtime issues; validate from the complete console log.
 - The adapter depends on the audited source file remaining beside it and on its expected source anchors. It intentionally fails closed if those anchors change.
 - CPU RAM use increases. The 32 GB host RAM should be monitored during the full run.
