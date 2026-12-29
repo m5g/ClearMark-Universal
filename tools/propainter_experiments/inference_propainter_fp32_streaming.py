@@ -39,7 +39,7 @@ def main() -> int:
     # absent in some newer torchvision builds. OpenCV supports the FFV1 MKV
     # intermediate used by the no-PNG pipeline.
     read_start = text.find("def read_frame_from_videos(frame_root):")
-    read_end = text.find("\\n\\ndef binary_mask", read_start)
+    read_end = text.find("\n\ndef binary_mask", read_start)
     if read_start < 0 or read_end < 0:
         raise RuntimeError("Could not locate audited video-reader function.")
 
@@ -237,6 +237,25 @@ def main() -> int:
     if old_cleanup not in text:
         raise RuntimeError("Could not locate audited feature-propagation cleanup block.")
     text = text.replace(old_cleanup, new_cleanup, 1)
+
+    # Keep the exact ROI dimensions in ProPainter output. imageio-ffmpeg's
+    # default macroblock padding can silently enlarge a 720x344 ROI to 720x352.
+    # The ROI is already codec-compatible for our FFV1 input; do not resize it.
+    writer_anchor = "imageio.mimwrite(os.path.join(save_root, 'inpaint_out.mp4'), comp_frames, fps=fps, quality=7)"
+    if writer_anchor not in text:
+        raise RuntimeError("Could not locate audited ProPainter output writer.")
+    text = text.replace(
+        writer_anchor,
+        writer_anchor[:-1] + ", macro_block_size=1)",
+        1,
+    )
+    masked_writer_anchor = "imageio.mimwrite(os.path.join(save_root, 'masked_in.mp4'), masked_frame_for_save, fps=fps, quality=7)"
+    if masked_writer_anchor in text:
+        text = text.replace(
+            masked_writer_anchor,
+            masked_writer_anchor[:-1] + ", macro_block_size=1)",
+            1,
+        )
 
     # The adapter is FP32-only by design. Remove the scoped/broad half switches
     # from the child CLI surface to prevent accidental mixed-precision runs.
