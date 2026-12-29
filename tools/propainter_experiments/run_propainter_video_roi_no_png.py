@@ -103,6 +103,10 @@ def composite_and_encode(source: Path, roi_video: Path, silent_video: Path,
     x0, y0, x1, y1 = bounds
     cap, sw, sh, sfps, scount = open_video(source)
     roi_cap, rw, rh, rfps, rcount = open_video(roi_video)
+    print(
+        f"Decoded ProPainter ROI output: {rw}x{rh}, frames={rcount}, fps={rfps:.6g}",
+        flush=True,
+    )
     if (sw, sh, scount) != (width, height, count):
         raise RuntimeError("Source video changed before compositing.")
     if (rw, rh, rcount) != (x1-x0, y1-y0, count):
@@ -173,7 +177,7 @@ def main() -> int:
     p.add_argument("--roi_margin", type=int, default=128)
     p.add_argument("--mask_dilation", type=int, default=0)
     p.add_argument("--neighbor_length", type=int, default=10)
-    p.add_argument("--subvideo_length", type=int, default=1)
+    p.add_argument("--subvideo_length", type=int, default=80)
     p.add_argument("--flow_pad", type=int, default=5)
     p.add_argument("--raft_iter", type=int, default=20)
     a = p.parse_args()
