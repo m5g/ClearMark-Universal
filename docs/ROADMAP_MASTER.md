@@ -318,3 +318,6 @@ ROI prototype validation gate update: the wrapper now has `--plan_only`, which w
 
 
 ROI experiment update (2026-12-29): the user reviewed the plan-only previews and approved the tighter 128-pixel context margin for the first inference trial; the 512-pixel crop was considered unnecessarily large. Before inference, source inspection confirmed the expected generated-frame directory and identified/fixed an RGB/BGR conversion issue in the ROI compositor (private-branch commit e92ee1ba475a4ab8372cdb11cc5e8c854c346ce0). The corrected wrapper must be copied locally and syntax/help checked before running. The 128-pixel choice is a first visual experiment, not a proven optimal margin; assess crop-edge artifacts and restoration quality after inference.
+
+
+ROI experiment status update (2026-12-29): the user reports that the first 40-frame inference using a 128-pixel requested margin completed successfully, including full-frame compositing. Output MP4, PNG frame sequence, model-frame directory, and ROI metadata were produced under `benchmark/propainter_test/roi_inference_128`. This is a successful short-fixture execution milestone only. Visual quality, temporal consistency, ROI-boundary artifacts, color correctness, outside-ROI pixel preservation, runtime and peak VRAM still require validation before any conclusion about suitability or production integration.
