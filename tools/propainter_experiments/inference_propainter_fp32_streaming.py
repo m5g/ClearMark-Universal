@@ -27,6 +27,37 @@ def main() -> int:
             f"{source}"
         )
 
+    # The upstream inference file is stored beside this adapter, but its
+    # model/, utils/, and core/ packages live in the separate ProPainter
+    # checkout. Executing the source with exec() does not add that checkout
+    # to sys.path, so discover and prepend the actual project root first.
+    candidates = []
+    configured_root = os.environ.get("PROPAINTER_ROOT")
+    if configured_root:
+        candidates.append(Path(configured_root).expanduser())
+    candidates.extend([source.parent, *source.parents, Path.cwd(), *Path.cwd().parents])
+    candidates.append(Path("D:/ProPainter-Research"))
+
+    propainter_root = next(
+        (
+            candidate.resolve()
+            for candidate in candidates
+            if (candidate / "model" / "modules" / "flow_comp_raft.py").is_file()
+        ),
+        None,
+    )
+    if propainter_root is None:
+        checked = ", ".join(str(p) for p in candidates)
+        raise RuntimeError(
+            "Could not locate the ProPainter project root containing "
+            "model/modules/flow_comp_raft.py. Set PROPAINTER_ROOT to the "
+            "ProPainter checkout directory. Checked: " + checked
+        )
+    root_text = str(propainter_root)
+    if root_text not in sys.path:
+        sys.path.insert(0, root_text)
+    print(f"ProPainter package root: {propainter_root}", flush=True)
+
     text = source.read_text(encoding="utf-8")
     if "def cuda_diagnostic(" not in text or "Flow Completion complete." not in text:
         raise RuntimeError(
