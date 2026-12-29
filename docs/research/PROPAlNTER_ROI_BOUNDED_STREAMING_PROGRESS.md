@@ -222,3 +222,16 @@ Commits:
 - `4522c2ae45bfd52bb94f597fe6df7d1be9cf12e4` — `fix: preserve exact ROI dimensions in ProPainter adapter`
 
 **Validation status:** code edits are committed, but no local execution or smoke test has been run from this session. Next verify the adapter anchor against the checked-out upstream source, run a short FFV1 → ProPainter → ROI MP4 test, and confirm the decoded model output is exactly 720×344 before compositing. Then compare a short ROI result against the full-frame baseline. Do not start the 750-frame run yet.
+
+
+## 13. 40-frame canonical ROI smoke-test preparation — 2026-12-30
+
+- The no-PNG wrapper's `--subvideo_length` default was unsafe (`1`) for this controlled test. Changed its default to the audited ProPainter chunk value `80`; the smoke-test command will also pass `80` explicitly.
+- The compositing stage now prints the dimensions, decoded frame count, and FPS of the ProPainter ROI MP4 before checking geometry and compositing. Its existing hard check rejects any ROI output not exactly matching the canonical ROI dimensions and expected frame count.
+- Commit: `c74759a562607fd809020e3ff7e5760aabcbc85c`.
+
+### 40-frame test procedure
+
+Create a 40-frame lossless source clip from the first 40 frames of the benchmark, preserving the original 1920×1456 geometry and 25 FPS. Run the wrapper with the existing full-frame mask, 128-pixel ROI margin, mask dilation 0 (controlled setting), neighbor length 10, subvideo length 80, flow padding 5, and RAFT iterations 20. The expected ProPainter input and decoded ROI output are both exactly 720×344. The final composited video remains 1920×1456 and must contain exactly 40 frames.
+
+This is a smoke test only. It does not establish full-frame-vs-ROI quality equivalence or bounded total RAM. Do not start the 750-frame benchmark until this test passes and its visual output has been inspected.
