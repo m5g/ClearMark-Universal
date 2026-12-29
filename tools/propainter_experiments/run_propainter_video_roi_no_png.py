@@ -197,7 +197,16 @@ def main() -> int:
     masks = load_masks(mask_path, count, (width, height))
     union = np.maximum.reduce([(m > 0).astype(np.uint8) for m in masks])
     bounds = align_roi(union, a.roi_margin)
-    x0, y0, x1, y1 = bounds
+    # ProPainter's imageio/FFmpeg writer may pad dimensions to macroblock 16.
+    # Expand ROI outward to multiples of 16 so the processed MP4 keeps exact geometry.
+    ax0, ay0, ax1, ay1 = bounds
+    x0 = max(0, (ax0 // 16) * 16)
+    y0 = max(0, (ay0 // 16) * 16)
+    x1 = min(width, ((ax1 + 15) // 16) * 16)
+    y1 = min(height, ((ay1 + 15) // 16) * 16)
+    if (x1 - x0) % 16 or (y1 - y0) % 16:
+        raise RuntimeError("Source dimensions prevent a macroblock-16-aligned ROI.")
+    bounds = (x0, y0, x1, y1)
     roi_mask = union[y0:y1, x0:x1] * 255
     make_roi_preview(first_rgb, union, bounds, out / "roi_preview.png")
     cv2.imwrite(str(out / "roi_mask_union.png"), union * 255)
