@@ -170,3 +170,40 @@ The supplied Secret Gist (`m5g/31bf111d28ff96adb34c99e5a2417c37`) was opened, bu
 5. Re-run the 750-frame benchmark only after the storage/checkpoint behavior and available disk space have been checked.
 
 **This update records research and test status only. No ProPainter source code or ClearMark application code was changed.**
+
+
+## 10. FFmpeg / decoder-path audit — 2026-12-30
+
+Inspection of the committed ROI wrappers and adapter clarifies the current compatibility boundary:
+
+- `run_propainter_video_roi_no_png.py` feeds an FFmpeg FFV1 ROI MKV into the ProPainter adapter. It avoids per-frame PNGs at the input stage, but it is not an end-to-end streaming ProPainter pipeline.
+- The adapter's OpenCV `VideoCapture` reader can decode the FFV1 MKV without `torchvision.io.read_video`, but appends every decoded frame to a Python list and returns the complete sequence. This bypasses the missing Torchvision API; it does not bound host RAM.
+- The upstream reader recognizes MP4/MOV/AVI extensions only. An MKV passed directly to it would be treated as an image directory, so the adapter's OpenCV file-reader replacement is required for this FFV1 intermediate.
+- Static inspection found a likely adapter defect: the reader replacement searches for the literal escaped sequence `"\\n\\ndef binary_mask"` instead of actual newline characters. The source contains real line breaks. This likely causes the adapter to fail with `Could not locate audited video-reader function.`; reproduce with a small local test before claiming it is fixed.
+- The no-PNG wrapper still makes multiple full passes: source decode to FFV1 ROI, ProPainter decode/inference, source + ROI decode for compositing, then audio mux. It is a research bridge, not the final one-pass pipeline.
+
+## 11. ROI geometry — explicit correction and locked decision — 2026-12-30
+
+**The ROI is defined as exactly 128 source pixels of context outward from the original mask bounding box on every side, subject only to outward alignment required by the ProPainter spatial dimensions. Do not silently enlarge it to 16-pixel macroblock alignment.**
+
+Benchmark geometry:
+- Source frame: 1920×1456.
+- Non-zero mask bounding box, inclusive: x=1326..1777, y=163..242 (452×80).
+- Add 128 px context: unaligned bounds x=[1198,1906), y=[35,371).
+- Align outward to multiples of 8: **x=[1192,1912), y=[32,376)**.
+- **Locked ROI: 720×344 pixels.**
+- Context relative to the original mask bbox after alignment: left 134 px, right 134 px, top 131 px, bottom 134 px. The small excess is solely outward alignment to multiples of 8.
+- This is the agreed 128-pixel-context ROI. It is the geometry to use in subsequent ROI-vs-full-frame quality comparisons.
+
+Implementation discrepancy found:
+- `run_propainter_mask_roi.py` aligns ROI to 8 pixels and therefore represents the agreed geometry.
+- `run_propainter_video_roi_no_png.py` subsequently expands the already aligned ROI to multiples of 16 for a presumed encoder/macroblock concern, changing it to **736×352**. This is not the agreed ROI and must not be used as the canonical quality-test geometry.
+- Do not expand the processing ROI to 16 merely to satisfy an MP4 writer. If an encoder requires macroblock alignment, handle padding at the encode/decode boundary and crop back to the exact 720×344 ROI before compositing. Verify dimensions and pixel alignment with a small lossless test first.
+
+**Decision locked:** canonical ProPainter processing ROI remains **720×344, x=1192..1911, y=32..375**, with the mask-context rule above. Any experiment using different bounds must be explicitly labelled as a separate margin/alignment experiment and must not overwrite this baseline.
+
+### Next actions
+1. Remove or bypass the silent 16-pixel ROI expansion in the no-PNG wrapper; preserve the canonical 720×344 processing crop.
+2. If the video codec path needs 16-pixel dimensions, pad the encoded transport frame externally and crop decoded ROI frames back to 720×344 before ProPainter/compositing. Do not change the model's canonical ROI.
+3. Add a geometry assertion/logging step that prints mask bbox, requested margin, aligned ROI bounds, and final ProPainter input dimensions; fail if the canonical baseline unexpectedly changes.
+4. Separately fix and smoke-test the adapter's escaped-newline source anchor.
