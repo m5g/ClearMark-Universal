@@ -34,6 +34,48 @@ def main() -> int:
             "research version; refusing to apply unverified transformations."
         )
 
+    # Decode video files with OpenCV. The upstream script only recognizes a
+    # limited set of extensions and calls torchvision.io.read_video, which is
+    # absent in some newer torchvision builds. OpenCV supports the FFV1 MKV
+    # intermediate used by the no-PNG pipeline.
+    read_start = text.find("def read_frame_from_videos(frame_root):")
+    read_end = text.find("\\n\\ndef binary_mask", read_start)
+    if read_start < 0 or read_end < 0:
+        raise RuntimeError("Could not locate audited video-reader function.")
+
+    replacement_reader = r'''def read_frame_from_videos(frame_root):
+    if os.path.isfile(frame_root):
+        video_name = os.path.splitext(os.path.basename(frame_root))[0]
+        cap = cv2.VideoCapture(frame_root)
+        if not cap.isOpened():
+            raise RuntimeError(f"Could not open input video: {frame_root}")
+        fps = cap.get(cv2.CAP_PROP_FPS)
+        frames = []
+        while True:
+            ok, frame = cap.read()
+            if not ok:
+                break
+            frames.append(Image.fromarray(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)))
+        cap.release()
+        if not frames:
+            raise RuntimeError(f"No frames decoded from input video: {frame_root}")
+    else:
+        video_name = os.path.basename(frame_root.rstrip(os.sep))
+        frames = []
+        for name in sorted(os.listdir(frame_root)):
+            path = os.path.join(frame_root, name)
+            frame = cv2.imread(path)
+            if frame is None:
+                continue
+            frames.append(Image.fromarray(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)))
+        fps = None
+        if not frames:
+            raise RuntimeError(f"No image frames found in folder: {frame_root}")
+    size = frames[0].size
+    return frames, fps, size, video_name
+'''
+    text = text[:read_start] + replacement_reader + text[read_end:]
+
     # Replace the full-GPU image-propagation stage with CPU-backed storage.
     start_anchor = "        frames = frames_cpu.to(device)\n"
     end_anchor = "    # ---- feature propagation + transformer ----\n"
