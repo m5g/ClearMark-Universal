@@ -39,9 +39,17 @@ def main() -> int:
     # absent in some newer torchvision builds. OpenCV supports the FFV1 MKV
     # intermediate used by the no-PNG pipeline.
     read_start = text.find("def read_frame_from_videos(frame_root):")
-    read_end = text.find("\n\ndef binary_mask", read_start)
+    # Match the next top-level function by its definition, independent of
+    # blank-line count or source-file newline convention.
+    binary_match = __import__("re").search(
+        r"(?m)^def binary_mask\\s*\\(", text[read_start:] if read_start >= 0 else ""
+    )
+    read_end = read_start + binary_match.start() if binary_match else -1
     if read_start < 0 or read_end < 0:
-        raise RuntimeError("Could not locate audited video-reader function.")
+        raise RuntimeError(
+            "Could not locate audited video-reader function boundaries "
+            f"(read_start={read_start}, binary_mask={read_end})."
+        )
 
     replacement_reader = r'''def read_frame_from_videos(frame_root):
     if os.path.isfile(frame_root):
