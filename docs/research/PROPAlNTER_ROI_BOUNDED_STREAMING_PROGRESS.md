@@ -235,3 +235,13 @@ Commits:
 Create a 40-frame lossless source clip from the first 40 frames of the benchmark, preserving the original 1920×1456 geometry and 25 FPS. Run the wrapper with the existing full-frame mask, 128-pixel ROI margin, mask dilation 0 (controlled setting), neighbor length 10, subvideo length 80, flow padding 5, and RAFT iterations 20. The expected ProPainter input and decoded ROI output are both exactly 720×344. The final composited video remains 1920×1456 and must contain exactly 40 frames.
 
 This is a smoke test only. It does not establish full-frame-vs-ROI quality equivalence or bounded total RAM. Do not start the 750-frame benchmark until this test passes and its visual output has been inspected.
+
+
+## 14. Smoke-test blocker: reader patch anchor — 2026-12-30
+
+- First 40-frame attempt successfully created and validated a 40-frame FFV1 source at 1920×1456, 25 FPS.
+- ProPainter did not start. The adapter failed while locating the upstream `read_frame_from_videos` function boundary. The original patcher required exactly two blank lines before `def binary_mask`; the checked-out source formatting did not satisfy that brittle anchor.
+- Replaced the blank-line-sensitive substring lookup with a top-level function-definition regex, independent of blank-line count and newline convention. Also improved the exception diagnostics.
+- Fix commits: `d08945f61c255d4fa1fc35d7e9df1698e79408bb`, followed by regex escaping correction `13d80c37ed380e1e34818c97f7362cee57a2b82e`.
+- This failure occurred before model loading/inference; it provides no CUDA, model-quality, or ROI-output result.
+- Next: pull the branch updates locally, remove the partial non-empty output directory (retain the validated `source40.mkv`), and rerun the same 40-frame wrapper command. Do not start the 750-frame benchmark.
