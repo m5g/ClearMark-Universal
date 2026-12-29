@@ -1,0 +1,204 @@
+"""
+FP32 streaming-memory adapter for the experimental ProPainter inference script.
+
+This adapter preserves the original model operations and FP32 precision while
+keeping full-sequence image/mask/flow/result tensors in system RAM. Only each
+image-propagation window and each feature-propagation neighborhood are moved
+to CUDA. The original inference script is not modified.
+
+Place beside inference_propainter_flow_fp16.py and pass this file as
+--inference_script to run_propainter_video_roi.py.
+"""
+from __future__ import annotations
+
+import argparse
+import os
+from pathlib import Path
+import runpy
+import sys
+
+
+def main() -> int:
+    here = Path(__file__).resolve().parent
+    source = here / "inference_propainter_flow_fp16.py"
+    if not source.is_file():
+        raise FileNotFoundError(
+            "Required original inference script not found beside adapter: "
+            f"{source}"
+        )
+
+    text = source.read_text(encoding="utf-8")
+    if "def cuda_diagnostic(" not in text or "Flow Completion complete." not in text:
+        raise RuntimeError(
+            "The source inference script does not match the audited ProPainter "
+            "research version; refusing to apply unverified transformations."
+        )
+
+    # Replace the full-GPU image-propagation stage with CPU-backed storage.
+    start_anchor = "        frames = frames_cpu.to(device)\n"
+    end_anchor = "    # ---- feature propagation + transformer ----\n"
+    start = text.find(start_anchor)
+    end = text.find(end_anchor, start)
+    if start < 0 or end < 0:
+        raise RuntimeError("Could not locate audited image-propagation block.")
+
+    streaming_image_prop = r'''        # Keep sequence tensors in system RAM. Transfer only the current
+        # image-propagation window to CUDA; preserve all model math in FP32.
+        frames_cpu = frames_cpu.contiguous()
+        masks_dilated_cpu = masks_dilated_cpu.contiguous()
+        pred_flows_f_cpu = pred_flows_f_cpu.contiguous()
+        pred_flows_b_cpu = pred_flows_b_cpu.contiguous()
+
+        updated_frames_cpu = torch.empty(
+            (1, video_length, 3, h, w), dtype=frames_cpu.dtype, device="cpu"
+        )
+        updated_masks_cpu = torch.empty(
+            (1, video_length, 1, h, w), dtype=masks_dilated_cpu.dtype, device="cpu"
+        )
+
+        masked_frames_cpu = frames_cpu * (1 - masks_dilated_cpu)
+        subvideo_length_img_prop = min(100, args.subvideo_length)
+        if subvideo_length_img_prop <= 0:
+            raise ValueError("--subvideo_length must be > 0")
+
+        if video_length > subvideo_length_img_prop:
+            pad_len = 10
+            for f in range(0, video_length, subvideo_length_img_prop):
+                core_end = min(video_length, f + subvideo_length_img_prop)
+                s_f = max(0, f - pad_len)
+                e_f = min(video_length, core_end + pad_len)
+                pad_len_s = f - s_f
+                pad_len_e = e_f - core_end
+
+                frames_sub = frames_cpu[:, s_f:e_f].to(device, non_blocking=False)
+                masks_sub = masks_dilated_cpu[:, s_f:e_f].to(device, non_blocking=False)
+                masked_sub = masked_frames_cpu[:, s_f:e_f].to(device, non_blocking=False)
+                flow_sub = (
+                    pred_flows_f_cpu[:, s_f:max(s_f, e_f - 1)].to(device),
+                    pred_flows_b_cpu[:, s_f:max(s_f, e_f - 1)].to(device),
+                )
+
+                b, t, _, _, _ = masks_sub.size()
+                prop_imgs_sub, updated_local_masks_sub = model.img_propagation(
+                    masked_sub, flow_sub, masks_sub, "nearest"
+                )
+                updated_frames_sub = (
+                    frames_sub * (1 - masks_sub)
+                    + prop_imgs_sub.view(b, t, 3, h, w) * masks_sub
+                )
+                updated_masks_sub = updated_local_masks_sub.view(b, t, 1, h, w)
+
+                core_slice = slice(pad_len_s, t - pad_len_e if pad_len_e else t)
+                updated_frames_cpu[:, f:core_end].copy_(
+                    updated_frames_sub[:, core_slice].detach().to("cpu")
+                )
+                updated_masks_cpu[:, f:core_end].copy_(
+                    updated_masks_sub[:, core_slice].detach().to("cpu")
+                )
+
+                del frames_sub, masks_sub, masked_sub, flow_sub
+                del prop_imgs_sub, updated_local_masks_sub
+                del updated_frames_sub, updated_masks_sub
+                if torch.cuda.is_available():
+                    torch.cuda.synchronize(device)
+                    torch.cuda.empty_cache()
+                print(
+                    f"Image Propagation CPU staging: frames {f}:{core_end}/{video_length}; "
+                    f"CUDA allocated={torch.cuda.memory_allocated(device)/(1024**3):.2f} GiB"
+                    if torch.cuda.is_available()
+                    else f"Image Propagation CPU staging: frames {f}:{core_end}/{video_length}",
+                    flush=True,
+                )
+        else:
+            frames_sub = frames_cpu.to(device)
+            masks_sub = masks_dilated_cpu.to(device)
+            masked_sub = masked_frames_cpu.to(device)
+            flow_sub = (pred_flows_f_cpu.to(device), pred_flows_b_cpu.to(device))
+            b, t, _, _, _ = masks_sub.size()
+            prop_imgs, updated_local_masks = model.img_propagation(
+                masked_sub, flow_sub, masks_sub, "nearest"
+            )
+            updated_frames_cpu.copy_(
+                (frames_sub * (1 - masks_sub)
+                 + prop_imgs.view(b, t, 3, h, w) * masks_sub).detach().cpu()
+            )
+            updated_masks_cpu.copy_(
+                updated_local_masks.view(b, t, 1, h, w).detach().cpu()
+            )
+            del frames_sub, masks_sub, masked_sub, flow_sub, prop_imgs, updated_local_masks
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
+
+        del masked_frames_cpu
+        # Do not move full updated sequences or completed flows back to CUDA.
+        # Feature propagation gathers only its current neighborhood below.
+
+'''
+    text = text[:start] + streaming_image_prop + text[end:]
+
+    old_selection = r'''        selected_imgs = updated_frames[:, neighbor_ids + ref_ids, :, :, :]
+        selected_masks = masks_dilated[:, neighbor_ids + ref_ids, :, :, :]
+        selected_update_masks = updated_masks[:, neighbor_ids + ref_ids, :, :, :]
+        selected_pred_flows_bi = (pred_flows_bi[0][:, neighbor_ids[:-1], :, :, :], pred_flows_bi[1][:, neighbor_ids[:-1], :, :, :])
+'''
+    new_selection = r'''        # Gather this temporal neighborhood on CPU, then transfer only the
+        # required tensors to CUDA. All tensors remain FP32.
+        selected_ids = neighbor_ids + ref_ids
+        selected_imgs = updated_frames_cpu[:, selected_ids].to(device)
+        selected_masks = masks_dilated_cpu[:, selected_ids].to(device)
+        selected_update_masks = updated_masks_cpu[:, selected_ids].to(device)
+        flow_ids = neighbor_ids[:-1]
+        selected_pred_flows_bi = (
+            pred_flows_f_cpu[:, flow_ids].to(device),
+            pred_flows_b_cpu[:, flow_ids].to(device),
+        )
+'''
+    if old_selection not in text:
+        raise RuntimeError("Could not locate audited feature-propagation gather block.")
+    text = text.replace(old_selection, new_selection, 1)
+
+    old_mask_output = r'''            binary_masks = masks_dilated[0, neighbor_ids, :, :, :].cpu().permute(
+                0, 2, 3, 1).numpy().astype(np.uint8)
+'''
+    new_mask_output = r'''            binary_masks = masks_dilated_cpu[0, neighbor_ids, :, :, :].permute(
+                0, 2, 3, 1).numpy().astype(np.uint8)
+'''
+    if old_mask_output not in text:
+        raise RuntimeError("Could not locate audited output mask extraction block.")
+    text = text.replace(old_mask_output, new_mask_output, 1)
+
+    # Release each neighborhood immediately after the model/output work.
+    old_cleanup = r'''        torch.cuda.empty_cache()
+                
+    # save each frame
+'''
+    new_cleanup = r'''        del selected_imgs, selected_masks, selected_update_masks, selected_pred_flows_bi
+        del pred_img
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+
+    # save each frame
+'''
+    if old_cleanup not in text:
+        raise RuntimeError("Could not locate audited feature-propagation cleanup block.")
+    text = text.replace(old_cleanup, new_cleanup, 1)
+
+    # The adapter is FP32-only by design. Remove the scoped/broad half switches
+    # from the child CLI surface to prevent accidental mixed-precision runs.
+    sys.argv = [str(source), *sys.argv[1:]]
+    if "--flow_fp16" in sys.argv or "--fp16" in sys.argv:
+        raise SystemExit(
+            "FP32 streaming adapter does not accept --flow_fp16 or --fp16."
+        )
+
+    namespace = {
+        "__name__": "__main__",
+        "__file__": str(source),
+        "__package__": None,
+    }
+    exec(compile(text, str(source), "exec"), namespace)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
