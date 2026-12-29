@@ -42,7 +42,7 @@ def main() -> int:
     # Match the next top-level function by its definition, independent of
     # blank-line count or source-file newline convention.
     binary_match = __import__("re").search(
-        r"(?m)^def binary_mask\\s*\\(", text[read_start:] if read_start >= 0 else ""
+        r"(?m)^def binary_mask\s*\(", text[read_start:] if read_start >= 0 else ""
     )
     read_end = read_start + binary_match.start() if binary_match else -1
     if read_start < 0 or read_end < 0:
