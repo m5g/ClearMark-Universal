@@ -2,9 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [feature/mask-preview-multimask]
+    branches: [main, feature/mask-preview-multimask]
   pull_request:
-    branches: [feature/mask-preview-multimask]
+    branches: [main]
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
