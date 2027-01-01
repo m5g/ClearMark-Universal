@@ -11,7 +11,25 @@ import numpy as np
 MODEL_URL = "https://huggingface.co/Carve/LaMa-ONNX/resolve/main/lama_fp32.onnx"
 MODEL_SIZE = 208_044_816
 MODEL_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "models", "lama_fp32.onnx")
+PROVIDER_PRIORITY = ("CUDAExecutionProvider", "DmlExecutionProvider", "CPUExecutionProvider")
 
+
+def available_execution_providers() -> tuple[str, ...]:
+    """Return installed ONNX Runtime providers in the application's preference order."""
+    try:
+        import onnxruntime as ort
+    except ImportError:
+        return ()
+    installed = set(ort.get_available_providers())
+    return tuple(provider for provider in PROVIDER_PRIORITY if provider in installed)
+
+
+def active_execution_provider(path: str = MODEL_PATH, provider: str | None = None) -> str | None:
+    """Return the provider recorded by an already-created LaMa session, without loading it."""
+    key = (os.path.abspath(path), provider or "auto")
+    with LamaInpainter._lock:
+        session_info = LamaInpainter._sessions.get(key)
+        return session_info[1] if session_info is not None else None
 
 def model_available(path: str = MODEL_PATH) -> bool:
     try:
@@ -53,19 +71,58 @@ class LamaInpainter:
 
     SIZE = 512
     _lock = threading.Lock()
-    _session = None
+    _sessions: dict[tuple[str, str], tuple[object, str]] = {}
 
-    def __init__(self, path: str = MODEL_PATH):
-        with LamaInpainter._lock:  # one shared session: loading takes a few seconds and ~1 GB RAM
-            if LamaInpainter._session is None:
-                import onnxruntime as ort
-                opts = ort.SessionOptions()
-                opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
-                # Don't let idle worker threads spin between calls: it starves the rest of the export.
-                opts.add_session_config_entry("session.intra_op.allow_spinning", "0")
-                opts.add_session_config_entry("session.inter_op.allow_spinning", "0")
-                LamaInpainter._session = ort.InferenceSession(path, opts, providers=["CPUExecutionProvider"])
-        self.sess = LamaInpainter._session
+    @staticmethod
+    def _session_options(ort, provider: str):
+        opts = ort.SessionOptions()
+        opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+        # Don't let idle worker threads spin between calls: it starves the rest of the export.
+        opts.add_session_config_entry("session.intra_op.allow_spinning", "0")
+        opts.add_session_config_entry("session.inter_op.allow_spinning", "0")
+        if provider == "DmlExecutionProvider":
+            # DirectML requires sequential execution and does not support ORT memory patterns.
+            opts.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
+            opts.enable_mem_pattern = False
+        return opts
+
+    @classmethod
+    def _load_session(cls, path: str, preferred_provider: str | None = None):
+        import onnxruntime as ort
+
+        available = available_execution_providers()
+        if not available:
+            raise RuntimeError("ONNX Runtime has no usable execution provider installed.")
+        if preferred_provider is not None:
+            if preferred_provider not in available:
+                raise RuntimeError(f"Requested ONNX Runtime provider is not installed: {preferred_provider}")
+            candidates = (preferred_provider,)
+        else:
+            candidates = available
+        errors = []
+        for provider in candidates:
+            chain = [provider]
+            if provider != "CPUExecutionProvider" and "CPUExecutionProvider" in available:
+                chain.append("CPUExecutionProvider")
+            try:
+                session = ort.InferenceSession(
+                    path, cls._session_options(ort, provider), providers=chain
+                )
+                actual = session.get_providers()
+                active = next((p for p in actual if p != "CPUExecutionProvider"), "CPUExecutionProvider")
+                return session, active
+            except Exception as exc:
+                errors.append(f"{provider}: {exc}")
+        raise RuntimeError("Could not initialize LaMa ONNX Runtime. " + " | ".join(errors))
+
+    def __init__(self, path: str = MODEL_PATH, provider: str | None = None):
+        path_key = os.path.abspath(path)
+        provider_key = provider or "auto"
+        key = (path_key, provider_key)
+        with LamaInpainter._lock:  # one shared session per model/provider selection
+            if key not in LamaInpainter._sessions:
+                LamaInpainter._sessions[key] = LamaInpainter._load_session(path_key, provider)
+            self.sess, self.provider = LamaInpainter._sessions[key]
         self.in_img, self.in_mask = (i.name for i in self.sess.get_inputs())
 
     def inpaint(self, img: np.ndarray, mask: np.ndarray) -> np.ndarray:

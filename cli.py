@@ -12,9 +12,9 @@ import sys
 
 from vwstudio.ai_fill import MODEL_SIZE, download_model, model_available
 from vwstudio.logo_removal import METHODS, LogoRegion, detect_logos, refine_region
-from vwstudio.media import probe, sample_frames
+from vwstudio.media import calculate_target_video_bitrate, probe, sample_frames
 from vwstudio.pipeline import Processor, export_video, render_thumbnail
-from vwstudio.settings import QUALITY, load_settings
+from vwstudio.settings import load_settings
 from vwstudio.thumbnail import best_frame_time
 from vwstudio.watermark import POSITIONS
 
@@ -85,10 +85,25 @@ def build_parser(settings) -> argparse.ArgumentParser:
     t.add_argument("--cover", action="store_true", help="embed the thumbnail as the video's cover")
 
     e = p.add_argument_group("export")
-    e.add_argument("--crf", type=int, default=QUALITY.get(ex.quality, 19),
-                   help="quality: lower = better/bigger (16-28)")
+    e.add_argument("--codec", choices=["x264", "x265"], default=ex.codec,
+                   help="video codec: x264 = H.264, x265 = H.265 / HEVC")
+    e.add_argument("--rate-control", choices=["CQP", "ABR"], default=ex.rate_control,
+                   help="CQP = constant quantizer; ABR = average target bitrate")
+    e.add_argument("--qp", type=int, default=ex.qp, help="CQP value (0-51; lower = higher quality)")
+    e.add_argument("--bitrate-kbps", type=int, default=ex.bitrate_kbps, help="ABR target bitrate in kb/s")
+    e.add_argument("--target-size", choices=["off", "DVD5", "DVD9", "BDR25", "custom"],
+                   default=ex.target_size_mode,
+                   help="target total output size; enables two-pass ABR (DVD5=4480, DVD9=8150, BDR25=23800 MB)")
+    e.add_argument("--target-size-mb", type=float, default=ex.target_size_mb,
+                   help="custom target output size in decimal MB (used with --target-size custom)")
+    e.add_argument("--profile", choices=["auto", "baseline", "main", "high", "main10"], default=ex.profile)
+    e.add_argument("--level", choices=["auto", "3.0", "3.1", "4.0", "4.1", "5.0", "5.1", "5.2", "6.0", "6.1", "6.2"],
+                   default=ex.level)
+    e.add_argument("--hevc-tier", choices=["auto", "main"], default=ex.hevc_tier,
+                   help="HEVC tier: auto prefers Main and permits High when required; main disables High tier")
     e.add_argument("--preset", default=ex.preset, choices=["ultrafast", "veryfast", "fast", "medium", "slow"])
     e.add_argument("--no-audio", action="store_true")
+    e.add_argument("--crf", type=int, default=None, help=argparse.SUPPRESS)  # legacy compatibility
     e.add_argument("--thumbnail-only", action="store_true", help="only make thumbnails, don't export video")
     return p
 
@@ -123,6 +138,20 @@ def main(argv=None) -> int:
             return 0
     if not args.inputs:
         parser.error("give at least one video file")
+    if args.codec == "x264" and args.profile == "main10":
+        parser.error("x264 does not support the main10 profile in this export path")
+    if args.codec == "x265" and args.profile in ("baseline", "high"):
+        parser.error("x265 supports main or main10 profiles here")
+    if args.codec == "x264" and args.hevc_tier != "auto":
+        parser.error("--hevc-tier applies only to x265")
+    if args.codec == "x265" and args.hevc_tier == "main" and args.level == "auto":
+        parser.error("--hevc-tier main requires an explicit --level")
+    if (args.target_size == "off" and args.crf is None
+            and args.level != "auto" and args.rate_control == "CQP"):
+        parser.error("An explicit level requires ABR; CQP has no peak-bitrate/CPB guarantee. "
+                     "Choose --rate-control ABR or --level auto.")
+    if not 0 <= args.qp <= 51 or args.bitrate_kbps <= 0:
+        parser.error("--qp must be 0-51 and --bitrate-kbps must be greater than zero")
     if args.method == "smart" and not model_available():
         print("Note: AI fill model not installed; hidden areas get a simpler fill. "
               "Run with --download-model to install it.")
@@ -165,6 +194,19 @@ def main(argv=None) -> int:
 
             processor = Processor(info, regions, args.method, args.grow, None if args.no_watermark else wm)
             out = output_path(src, args.output, len(files) > 1)
+            export_rate_control = "CRF" if args.crf is not None else args.rate_control
+            export_bitrate = args.bitrate_kbps
+            two_pass = args.target_size != "off"
+            if two_pass:
+                target_presets = {"DVD5": 4480.0, "DVD9": 8150.0, "BDR25": 23800.0}
+                target_mb = (target_presets[args.target_size] if args.target_size in target_presets
+                             else args.target_size_mb)
+                budget = calculate_target_video_bitrate(
+                    info, target_mb, not args.no_audio, output_path=out)
+                export_rate_control = "ABR"
+                export_bitrate = budget.video_bitrate_kbps
+                print(f"  target size {target_mb:g} MB -> video {export_bitrate} kb/s"
+                      + (" (audio bitrate estimated)" if budget.audio_bitrate_estimated else ""))
 
             cover = None
             if args.thumbnail or args.cover or args.thumbnail_only:
@@ -178,8 +220,12 @@ def main(argv=None) -> int:
 
             def progress(i, total):
                 print(f"\r  exporting {100 * i / max(1, total):5.1f}%", end="", flush=True)
-            export_video(info, out, processor, crf=args.crf, preset=args.preset, keep_audio=not args.no_audio,
-                         cover=cover if args.cover else None, progress=progress)
+            export_video(info, out, processor, crf=args.crf if args.crf is not None else 20,
+                         preset=args.preset, keep_audio=not args.no_audio,
+                         cover=cover if args.cover else None, progress=progress,
+                         codec=args.codec, rate_control=export_rate_control,
+                         qp=args.qp, bitrate_kbps=export_bitrate, profile=args.profile, level=args.level,
+                         hevc_tier=args.hevc_tier, two_pass=two_pass)
             print(f"\r  saved -> {out}            ")
         except Exception as e:
             failures += 1

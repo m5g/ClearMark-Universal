@@ -41,10 +41,11 @@ The removal engine is **video-aware**. Most tools paint each frame from the logo
 | **Automatic logo detection** | Finds overlays that stay still while the picture changes, including semi-transparent marks, and traces their exact shape. |
 | **Video-aware removal** | Copies the real background from neighbouring frames with motion tracking, seam-free brightness blending, and AI fill for areas that are never uncovered. |
 | **Temporal stability** | Generated background is created once per shot and moved with the camera, so the result doesn't flicker. |
-| **Time ranges** | Each logo area can apply to the whole video or only part of it, which handles logos that jump between positions. |
+| **Time ranges** | Each logo area or imported mask can apply to the whole video or only part of it, which handles logos that jump between positions. |
+| **Multiple custom masks** | Import separate full-frame black/white PNG masks (canvas dimensions must exactly match the video). White pixels are removed, black pixels are preserved; each mask has its own time interval. Imported masks are shown immediately in MASK OVERLAY mode. |
 | **Your watermark** | Text (any installed font, colour, outline, opacity) and/or a PNG logo, in 9 positions, stacked automatically when they share a corner. |
 | **Thumbnails** | Picks the best frame automatically (sharpness, exposure, colour), adds a title, and outputs YouTube (1280×720), Shorts/Reels (1080×1920) or square sizes. |
-| **Production export** | H.264 via ffmpeg, original audio kept, thumbnail embedded as cover art, original file never modified. |
+| **Production export** | Choose x264 (H.264) or x265 (H.265/HEVC), CQP or ABR, profile, level and preset. Target-size mode offers DVD5, DVD9, BDR25 and custom sizes using two-pass ABR; audio and container overhead are budgeted separately. |
 | **Batch CLI** | Process folders of videos with the same settings you saved in the app. |
 | **Presets** | Watermark style, thumbnail style and logo positions are remembered between sessions. |
 
@@ -85,14 +86,14 @@ Without the model, ClearMark still recovers the real background from other frame
 
 ## Usage
 
-The app is organised as a four-step workflow.
+The app is organised as a four-step workflow. The preview has three modes: ORIGINAL, MASK OVERLAY and RESULT.
 
 | Step | What you do |
 |---|---|
-| **1 · Remove logo** | Click **Auto-detect logos**, or drag a box around the logo on the preview. The exact shape is highlighted in red. Tick **Show result** to compare. Use **From here / Until here** to limit a box to part of the video. **Save boxes for next time** reuses them for videos of the same resolution. |
+| **1 · Remove logo** | Click **Auto-detect logos**, drag a box around a logo, or import a full-frame black/white PNG mask. White mask pixels are removed; black pixels are preserved. Each box or mask is an independent entry: select it, then use **From here / Until here / Whole video** to set its own active interval. Multiple masks can have overlapping time ranges. Use **MASK OVERLAY** to inspect the active mask and **RESULT** to preview removal. **Save boxes for next time** reuses them for videos of the same resolution. |
 | **2 · My watermark** | Enter text (for example `@yourchannel`) and/or choose a PNG logo, then set position, size and opacity. |
 | **3 · Thumbnail** | **Find best frame** or **Use current frame**, add a title, choose an output size, then **Preview** or **Save**. |
-| **4 · Export** | Choose quality and file name, then **Export video**. Progress and remaining time are shown. |
+| **4 · Export** | Choose x264/H.264 or x265/H.265, CQP or ABR, or select a total target size (DVD5 4480 MB, DVD9 8150 MB, BDR25 23800 MB or custom). Target-size mode calculates video bitrate after reserving audio and container overhead, then uses two-pass ABR. |
 
 Keyboard: <kbd>←</kbd>/<kbd>→</kbd> step one frame, <kbd>Delete</kbd> removes the selected box.
 
@@ -113,6 +114,18 @@ The CLI uses the watermark, thumbnail and export settings last saved in the app 
 ```bash
 # Auto-detect and remove logos, add a text watermark
 python cli.py clip.mp4 --auto --text "@yourchannel"
+
+# H.265/HEVC, constant QP, Main10 profile
+python cli.py clip.mp4 --codec x265 --rate-control CQP --qp 22 --profile main10 --level 5.1
+
+# H.264, average bitrate target of 8 Mb/s
+python cli.py clip.mp4 --codec x264 --rate-control ABR --bitrate-kbps 8000 --profile high --level 4.1
+
+# Two-pass export sized for a DVD5 disc (audio is retained)
+python cli.py clip.mp4 --target-size DVD5
+
+# Custom total output size of 1200 decimal MB
+python cli.py clip.mp4 --target-size custom --target-size-mb 1200
 
 # Batch a folder into an output folder, with thumbnails embedded as cover art
 python cli.py "D:\videos\*.mp4" --auto -o D:\out --thumbnail auto --title "Watch this!" --cover
@@ -139,7 +152,11 @@ python cli.py clip.mp4 --region 560,1120,90,115@2-6 --method inpaint
 | `--thumbnail [SECONDS]` | Save `<name>_thumbnail.jpg` (default: best frame) |
 | `--title`, `--thumb-size {youtube,shorts,square,video}` | Thumbnail title and size |
 | `--cover` | Embed the thumbnail as the video's cover art |
-| `--crf N`, `--preset P`, `--no-audio` | Encoding options |
+| `--codec {x264,x265}` | H.264 or H.265/HEVC encoder |
+| `--rate-control {CQP,ABR}`, `--qp N`, `--bitrate-kbps N` | Constant QP or average bitrate settings (ignored when target-size mode is enabled) |
+| `--target-size {off,DVD5,DVD9,BDR25,custom}` | Total output-size target; enables two-pass ABR |
+| `--target-size-mb N` | Custom target size in decimal MB (with `--target-size custom`) |
+| `--profile P`, `--level L`, `--preset P`, `--no-audio` | Encoder profile, level, speed/size preset and audio control |
 | `--thumbnail-only` | Make thumbnails without exporting video |
 | `--download-model` | Install the AI fill model |
 
@@ -160,7 +177,7 @@ flowchart LR
     I -- yes --> J[LaMa AI fill<br/>once per shot, carried with camera]
     I -- no --> K
     J --> K[Your watermark]
-    K --> L[ffmpeg H.264 + original audio<br/>+ cover thumbnail]
+    K --> L[ffmpeg x264 / x265<br/>+ selected rate control<br/>+ original audio and cover]
 ```
 
 1. **Detection.** Frames sampled across the video are compared. A logo's edges point the same way in nearly every frame, while scenery edges come and go, so a low-percentile edge-agreement map isolates static overlays. Inside each candidate box, the per-pixel median of how much each frame is brightened or darkened gives the logo's exact shape and opacity.
@@ -168,7 +185,7 @@ flowchart LR
 3. **Background recovery.** Up to 40 frames on either side are aligned to the current frame. Pixels hidden by the logo now but visible then are copied in, largest-coverage source first to keep seams to a minimum. Sources are only accepted when the surrounding scenery matches once brightness differences are removed.
 4. **Blending.** Each copied piece gets a smooth brightness correction spread inward from its border, which avoids visible seams from exposure changes or vignetting.
 5. **Generation.** Pixels never uncovered within the window are filled by LaMa. The generated background is stored per shot and warped along with the camera in later frames, and is only regenerated when the scene changes.
-6. **Encoding.** Frames are piped to ffmpeg (libx264, yuv420p, `+faststart`). Two decoders run in parallel, one 40 frames ahead, so memory stays constant regardless of video length.
+6. **Encoding.** Frames are piped to ffmpeg using libx264 or libx265. Choose CQP (constant quantizer), one-pass ABR, or target-size mode. Target-size mode estimates a video bitrate after reserving the retained audio stream and container overhead, then performs two complete processing/encoding passes using fresh temporal-removal state. The second pass muxes audio and optional cover art. Actual file size can differ slightly from the estimate because audio/container overhead varies. x265 Main10 uses a 10-bit output format. Compatible original audio is stream-copied; unsupported audio/container combinations are converted to AAC. MP4-family outputs use `+faststart`. Two decoders run in parallel, one 40 frames ahead, so memory stays constant regardless of video length.
 
 ## Project structure
 

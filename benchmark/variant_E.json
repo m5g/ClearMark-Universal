@@ -1,0 +1,81 @@
+{
+  "model_path": "D:\\clearmark\\models\\lama_fp32.onnx",
+  "model_bytes": 208044816,
+  "onnxruntime_version": "1.32.0",
+  "python_version": "3.13.17",
+  "platform": "Windows-10-10.0.19045-SP0",
+  "requested_provider": "CUDAPluginExecutionProvider",
+  "session_primary_provider": "CUDAExecutionProvider",
+  "session_providers": [
+    "CUDAExecutionProvider",
+    "CPUExecutionProvider"
+  ],
+  "available_providers": [
+    "CUDAExecutionProvider",
+    "CPUExecutionProvider"
+  ],
+  "cuda_plugin": {
+    "plugin_ep_name": "CUDAExecutionProvider",
+    "plugin_library_path": "D:\\clearmark\\.venv\\Lib\\site-packages\\onnxruntime_ep_cuda\\onnxruntime_providers_cuda.dll",
+    "devices": [
+      {
+        "ep_name": "CUDAExecutionProvider",
+        "device_type": "None",
+        "name": "None"
+      }
+    ],
+    "cuda_runtime_directory": "C:\\Program Files\\NVIDIA GPU Computing Toolkit\\CUDA\\v13.1\\bin\\x64",
+    "cudnn_directory": "C:\\Program Files\\NVIDIA\\CUDNN\\v9.18\\bin\\13.1\\x64"
+  },
+  "input": {
+    "image": "D:\\ClearMark-Universal-Work\\benchmark\\frame.png",
+    "mask": "D:\\ClearMark-Universal-Work\\benchmark\\mask.png",
+    "width": 1920,
+    "height": 1456,
+    "original_mask_pixels": 25511,
+    "effective_mask_pixels": 30396,
+    "mask_grow_px": 4,
+    "blend_feather_px": 2,
+    "mask_fraction": 0.010873111263736263
+  },
+  "session_load_seconds": 16.288723099976778,
+  "warmup_seconds": [
+    0.9019757999922149
+  ],
+  "timed_runs_seconds": [
+    0.3681957999942824,
+    0.3083615999785252,
+    0.3073049000231549
+  ],
+  "latency_seconds": {
+    "min": 0.3073049000231549,
+    "median": 0.3083615999785252,
+    "mean": 0.32795409999865416,
+    "max": 0.3681957999942824
+  },
+  "process_rss_mb_before": null,
+  "process_rss_mb_after": null,
+  "nvidia_smi_before": {
+    "devices": [
+      {
+        "name": "NVIDIA GeForce RTX 3060",
+        "memory_used_mb": 1682,
+        "memory_total_mb": 12288,
+        "utilization_percent": 34
+      }
+    ]
+  },
+  "nvidia_smi_after": {
+    "devices": [
+      {
+        "name": "NVIDIA GeForce RTX 3060",
+        "memory_used_mb": 2810,
+        "memory_total_mb": 12288,
+        "utilization_percent": 69
+      }
+    ]
+  },
+  "output_sha256": "5312b0a3224b0cf8e889237371c2111884e01514e2117debb42664cb6babcb50",
+  "output_path": "D:\\ClearMark-Universal-Work\\benchmark\\variant_E.png",
+  "comparison_to_previous_output": null
+}

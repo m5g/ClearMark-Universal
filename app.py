@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 import queue
+from collections import OrderedDict
 import subprocess
 import sys
 import threading
@@ -16,11 +17,13 @@ try:
     import numpy as np
     from PIL import Image, ImageTk
 
-    from vwstudio.ai_fill import download_model, model_available
-    from vwstudio.logo_removal import METHODS, LogoRegion, detect_logos, refine_region
+    from vwstudio.ai_fill import (active_execution_provider, available_execution_providers,
+                                  download_model, model_available)
+    from vwstudio.logo_removal import (METHODS, TRACK_RADIUS, LogoRegion, build_frame_mask,
+                                       detect_logos, feather_alpha, prepare_region, refine_region)
     from vwstudio.media import Cancelled, FrameReader, VideoInfo, find_ffmpeg, probe, sample_frames
     from vwstudio.pipeline import Processor, export_video, render_thumbnail
-    from vwstudio.settings import QUALITY, load_settings, save_settings
+    from vwstudio.settings import load_settings, save_settings
     from vwstudio.thumbnail import SIZES, ThumbnailSettings, best_frame_time
     from vwstudio.watermark import POSITIONS, WatermarkSettings, list_fonts
     IMPORT_ERROR = None
@@ -31,6 +34,7 @@ VIDEO_TYPES = [("Videos", "*.mp4 *.mov *.mkv *.avi *.webm *.m4v *.3gp *.wmv"), (
 IMAGE_TYPES = [("Images", "*.png *.webp *.jpg *.jpeg"), ("All files", "*.*")]
 FONT_TYPES = [("Fonts", "*.ttf *.otf *.ttc"), ("All files", "*.*")]
 REMOVE_COLOR = "#ff4d4d"
+SMART_PREVIEW_CACHE_MAX_BYTES = 256 * 1024 * 1024
 SELECT_COLOR = "#ffd400"
 
 
@@ -67,14 +71,23 @@ class App(tk.Tk):
         self._processor = None
         self._fast_processor = None
         self._version = 0                 # bumps whenever removal/watermark settings change
-        self._smart_cache: dict = {}      # (frame index, version) -> best-quality preview frame
+        self._smart_cache: OrderedDict = OrderedDict()  # (frame index, version) -> best-quality preview frame
+        self._smart_cache_bytes = 0
         self._smart_lock = threading.Lock()
         self._smart_running = False
         self._smart_pending = None
+        self._smart_active_key = None
+        self._smart_thread: threading.Thread | None = None
+        self._worker_threads: set[threading.Thread] = set()
+        self._worker_lock = threading.Lock()
+        self._closing = False
+        self._last_ai_status_text = None
         self._export_started = 0.0
         self._photo = None
         self._seek_job = None
+        self._seek_generation = 0
         self._refresh_job = None
+        self._refresh_generation = 0
         self._view = (1.0, 0, 0)
         self._drag = None
         self._rubber = None
@@ -88,6 +101,7 @@ class App(tk.Tk):
         self.bind("<Right>", lambda e: self._key_step(e, 1))
         self.bind("<Delete>", self._key_delete)
         self.after(50, self._poll_jobs)
+        self.after(1000, self._refresh_ai_status)
         if initial_video:
             self.after(150, lambda: self.open_video(initial_video))
 
@@ -144,13 +158,14 @@ class App(tk.Tk):
 
         opts = ttk.Frame(left, padding=(0, 4, 0, 0))
         opts.pack(fill="x")
+        self.preview_mode = tk.StringVar(value="ORIGINAL")
         self.show_result = tk.BooleanVar(value=False)
-        ttk.Checkbutton(opts, text="Show result", variable=self.show_result,
-                        command=self.schedule_refresh).pack(side="left")
         self.show_boxes = tk.BooleanVar(value=True)
-        ttk.Checkbutton(opts, text="Highlight logo areas", variable=self.show_boxes,
-                        command=self.schedule_refresh).pack(side="left", padx=14)
-        ttk.Label(opts, text="Tip: drag on the picture to mark a logo.  Left/Right keys step frames.",
+        ttk.Label(opts, text="Preview:").pack(side="left", padx=(0, 5))
+        for mode in ("ORIGINAL", "MASK OVERLAY", "RESULT"):
+            ttk.Radiobutton(opts, text=mode, value=mode, variable=self.preview_mode,
+                            command=lambda m=mode: self._set_preview_mode(m)).pack(side="left", padx=3)
+        ttk.Label(opts, text="Tip: drag to mark a logo · Left/Right steps frames",
                   style="Hint.TLabel").pack(side="right")
 
         nb = ttk.Notebook(right)
@@ -214,8 +229,12 @@ class App(tk.Tk):
         ttk.Button(row, text="Reuse saved boxes", command=self.reuse_regions).pack(side="left", fill="x", expand=True)
         ttk.Button(row, text="Save boxes for next time", command=self.save_regions).pack(
             side="left", fill="x", expand=True, padx=(4, 0))
+        ttk.Button(f, text="Import PNG mask...", command=self.import_mask).pack(fill="x", pady=(5, 0))
 
-        ttk.Label(f, text="Logo areas", style="Head.TLabel").pack(anchor="w", pady=(14, 2))
+        ttk.Label(f, text="Logo areas / masks", style="Head.TLabel").pack(anchor="w", pady=(14, 2))
+        ttk.Label(f, text="Each entry is an independent mask. Set its own active interval with "
+                          "From here / Until here, or use Whole video.",
+                  wraplength=self.px(370), style="Hint.TLabel").pack(anchor="w", pady=(0, 3))
         self.tree = ttk.Treeview(f, columns=("box", "when", "shape"), show="headings", height=6,
                                  selectmode="browse")
         for col, text, w in (("box", "Box (x, y, w x h)", 150), ("when", "When", 110), ("shape", "Shape", 90)):
@@ -253,7 +272,17 @@ class App(tk.Tk):
         self.ai_lbl.pack(side="left")
         self.ai_btn = ttk.Button(row, text="Download AI model (208 MB)", command=self.download_ai_model)
         self.expand_var = tk.IntVar(value=3)
-        self._scale_row(sf, "Grow area (px)", self.expand_var, 0, 15, command=self._removal_changed)
+        self._scale_row(sf, "Grow / Expand (px)", self.expand_var, 0, 15,
+                        command=self._removal_changed)
+        self.shrink_var = tk.IntVar(value=0)
+        self._scale_row(sf, "Shrink / Contract (px)", self.shrink_var, 0, 15,
+                        command=self._removal_changed)
+        self.feather_var = tk.IntVar(value=0)
+        self._scale_row(sf, "Feather edge (px)", self.feather_var, 0, 20,
+                        command=self._removal_changed)
+        ttk.Label(sf, text="Grow / Shrink change the hard removal area. Feather softens "
+                           "the blend inside that area. The original mask is preserved.",
+                  wraplength=self.px(370), style="Hint.TLabel").pack(anchor="w", pady=(2, 4))
         self.auto_shape_var = tk.BooleanVar(value=True)
         ttk.Checkbutton(sf, text="Find the exact logo shape inside boxes I draw",
                         variable=self.auto_shape_var).pack(anchor="w", pady=(4, 0))
@@ -297,7 +326,7 @@ class App(tk.Tk):
 
         self._scale_row(f, "Edge margin %", v["margin"], 0, 15, "{:.1f}")
         ttk.Label(f, text="Your watermark settings are remembered for next time. Tick "
-                          "'Show result' under the picture to see them.", wraplength=self.px(390),
+                          "Choose RESULT in the preview controls to see them.", wraplength=self.px(390),
                   style="Hint.TLabel").pack(anchor="w", pady=(10, 0))
         for var in v.values():
             var.trace_add("write", lambda *_: self._watermark_changed())
@@ -360,14 +389,69 @@ class App(tk.Tk):
         ttk.Entry(row, textvariable=self.out_var).pack(side="left", fill="x", expand=True)
         ttk.Button(row, text="...", width=3, command=self._browse_output).pack(side="left", padx=(4, 0))
 
-        self.ex_vars = {"quality": tk.StringVar(), "preset": tk.StringVar(), "keep_audio": tk.BooleanVar(),
-                        "embed_cover": tk.BooleanVar(), "save_thumbnail": tk.BooleanVar()}
+        self.ex_vars = {
+            "codec": tk.StringVar(), "rate_control": tk.StringVar(),
+            "qp": tk.IntVar(), "bitrate_kbps": tk.IntVar(),
+            "profile": tk.StringVar(), "level": tk.StringVar(), "hevc_tier": tk.StringVar(),
+            "preset": tk.StringVar(), "keep_audio": tk.BooleanVar(),
+            "embed_cover": tk.BooleanVar(), "save_thumbnail": tk.BooleanVar(),
+            "target_size_mode": tk.StringVar(), "target_size_mb": tk.DoubleVar(),
+        }
         v = self.ex_vars
-        self._combo_row(f, "Quality", v["quality"], list(QUALITY))
-        self._combo_row(f, "Encoding", v["preset"], ["veryfast", "fast", "medium", "slow"])
-        ttk.Label(f, text="Slower encoding = smaller file at the same quality.",
+        _, self.codec_combo = self._combo_row(f, "Codec", v["codec"], ["x264", "x265"])
+        self.codec_combo.bind("<<ComboboxSelected>>", lambda _e: self._update_encoder_options())
+        ttk.Label(f, text="x264 = H.264  ·  x265 = H.265 / HEVC",
                   style="Hint.TLabel").pack(anchor="w")
-        ttk.Checkbutton(f, text="Keep the original audio", variable=v["keep_audio"]).pack(anchor="w", pady=(8, 0))
+        _, self.rate_control_combo = self._combo_row(f, "Rate control", v["rate_control"], ["CQP", "ABR"])
+        self.rate_control_combo.bind("<<ComboboxSelected>>", lambda _e: self._update_encoder_options())
+
+        _, self.target_size_combo = self._combo_row(
+            f, "Target file size", v["target_size_mode"], ["off", "DVD5", "DVD9", "BDR25", "custom"])
+        self.target_size_combo.bind("<<ComboboxSelected>>", lambda _e: self._update_encoder_options())
+        row = ttk.Frame(f)
+        row.pack(fill="x", pady=2)
+        ttk.Label(row, text="Custom size", width=15).pack(side="left")
+        self.target_size_spin = ttk.Spinbox(
+            row, from_=1, to=200000, increment=100, textvariable=v["target_size_mb"], width=10)
+        self.target_size_spin.pack(side="left", padx=4)
+        ttk.Label(row, text="MB (decimal)", style="Hint.TLabel").pack(side="left")
+        ttk.Label(f, text="Target size includes video, audio and container overhead.",
+                  style="Hint.TLabel", wraplength=self.px(390)).pack(anchor="w", pady=(1, 4))
+
+        row = ttk.Frame(f)
+        row.pack(fill="x", pady=2)
+        ttk.Label(row, text="CQP value", width=15).pack(side="left")
+        self.qp_spin = ttk.Spinbox(row, from_=0, to=51, textvariable=v["qp"], width=8)
+        self.qp_spin.pack(side="left", padx=4)
+        ttk.Label(row, text="0–51 (lower = higher quality)", style="Hint.TLabel").pack(side="left")
+
+        row = ttk.Frame(f)
+        row.pack(fill="x", pady=2)
+        ttk.Label(row, text="ABR bitrate", width=15).pack(side="left")
+        self.bitrate_spin = ttk.Spinbox(row, from_=100, to=100000, increment=100,
+                                        textvariable=v["bitrate_kbps"], width=10)
+        self.bitrate_spin.pack(side="left", padx=4)
+        ttk.Label(row, text="kb/s", style="Hint.TLabel").pack(side="left")
+
+        _, self.profile_combo = self._combo_row(f, "Profile", v["profile"], ["auto"])
+        _, self.level_combo = self._combo_row(
+            f, "Level", v["level"], ["auto", "3.0", "3.1", "4.0", "4.1", "5.0", "5.1", "5.2", "6.0", "6.1", "6.2"])
+        self.level_combo.bind("<<ComboboxSelected>>", lambda _e: self._update_encoder_options())
+        _, self.hevc_tier_combo = self._combo_row(
+            f, "HEVC tier", v["hevc_tier"], ["auto", "main"])
+        self.hevc_tier_combo.bind("<<ComboboxSelected>>", lambda _e: self._update_summary())
+        ttk.Label(f, text="With an explicit level, Auto prefers Main and permits High if needed. Main only can reduce bitrate (and output size) to stay within Main-tier limits.",
+                  style="Hint.TLabel", wraplength=self.px(390)).pack(anchor="w", pady=(1, 3))
+        self._combo_row(f, "Preset", v["preset"], ["ultrafast", "veryfast", "fast", "medium", "slow"])
+        ttk.Label(f, text="Slower preset = smaller file at the same rate-control target.",
+                  style="Hint.TLabel").pack(anchor="w")
+        ttk.Label(f, text="Main10 uses 10-bit output. Explicit levels are checked against frame size/rate and require VBV-capable ABR; CQP is available with Level Auto.",
+                  style="Hint.TLabel", wraplength=self.px(390)).pack(anchor="w", pady=(2, 0))
+
+        ttk.Checkbutton(f, text="Keep the original audio", variable=v["keep_audio"],
+                        command=self._update_summary).pack(anchor="w", pady=(8, 0))
+        self.target_size_spin.bind("<KeyRelease>", lambda _e: self._update_summary())
+        self.target_size_spin.bind("<FocusOut>", lambda _e: self._update_summary())
         ttk.Checkbutton(f, text="Embed thumbnail as the video's cover picture",
                         variable=v["embed_cover"]).pack(anchor="w")
         ttk.Checkbutton(f, text="Also save the thumbnail as a .jpg next to the video",
@@ -376,6 +460,10 @@ class App(tk.Tk):
         ttk.Label(f, text="What will happen", style="Head.TLabel").pack(anchor="w", pady=(14, 2))
         self.summary_lbl = ttk.Label(f, text="", wraplength=self.px(390), justify="left")
         self.summary_lbl.pack(anchor="w")
+        # Keep the displayed target bitrate in sync with edits to the destination
+        # container and custom size (both can change the audio budget).
+        self.out_var.trace_add("write", lambda *_: self._update_summary())
+        v["target_size_mb"].trace_add("write", lambda *_: self._update_summary())
 
         self.export_btn = ttk.Button(f, text="Export video", style="Primary.TButton", command=self.export)
         self.export_btn.pack(fill="x", pady=(16, 4))
@@ -390,6 +478,34 @@ class App(tk.Tk):
         self.open_btn = ttk.Button(row, text="Show in folder", command=self.open_output_folder, state="disabled")
         self.open_btn.pack(side="left", fill="x", expand=True, padx=(4, 0))
         nb.bind("<<NotebookTabChanged>>", lambda e: self._update_summary())
+        self._update_encoder_options()
+
+    def _update_encoder_options(self):
+        if not hasattr(self, "ex_vars"):
+            return
+        codec = self.ex_vars["codec"].get()
+        explicit_level = self.ex_vars["level"].get() != "auto"
+        if codec != "x265" or not explicit_level:
+            self.ex_vars["hevc_tier"].set("auto")
+        self.hevc_tier_combo.configure(
+            state="readonly" if codec == "x265" and explicit_level else "disabled")
+        profiles = ["auto", "baseline", "main", "high"] if codec == "x264" else ["auto", "main", "main10"]
+        self.profile_combo["values"] = profiles
+        if self.ex_vars["profile"].get() not in profiles:
+            self.ex_vars["profile"].set("auto")
+        rate_values = ["ABR"] if explicit_level else ["CQP", "ABR"]
+        self.rate_control_combo["values"] = rate_values
+        if self.ex_vars["rate_control"].get() not in rate_values:
+            self.ex_vars["rate_control"].set("ABR")
+        is_cqp = self.ex_vars["rate_control"].get() == "CQP"
+        target_mode = self.ex_vars["target_size_mode"].get()
+        target_enabled = target_mode != "off"
+        self.rate_control_combo.configure(state="disabled" if target_enabled else "readonly")
+        self.qp_spin.configure(state="disabled" if target_enabled or not is_cqp else "normal")
+        self.bitrate_spin.configure(state="disabled" if target_enabled or is_cqp else "normal")
+        self.target_size_spin.configure(state="normal" if target_mode == "custom" else "disabled")
+        if hasattr(self, "summary_lbl"):
+            self._update_summary()
 
     # ------------------------------------------------------------------ settings <-> UI
     def _load_settings_into_ui(self):
@@ -407,17 +523,26 @@ class App(tk.Tk):
             var.set(getattr(s.export, key))
         self.method_var.set(METHODS.get(s.removal_method, METHODS["smart"]))
         self.expand_var.set(s.removal_expand)
+        self.shrink_var.set(s.removal_shrink)
+        self.feather_var.set(s.removal_feather)
         self.auto_shape_var.set(s.auto_shape)
         self._loading = False
+        self._update_encoder_options()
 
     def _collect_settings(self):
         s = self.settings
         s.watermark = self._watermark_settings()
         s.thumbnail = self._thumbnail_settings()
         for key, var in self.ex_vars.items():
-            setattr(s.export, key, var.get())
+            try:
+                value = var.get()
+            except tk.TclError:
+                value = getattr(s.export, key)
+            setattr(s.export, key, value)
         s.removal_method = self._method_key()
         s.removal_expand = int(self.expand_var.get())
+        s.removal_shrink = int(self.shrink_var.get())
+        s.removal_feather = int(self.feather_var.get())
         s.auto_shape = bool(self.auto_shape_var.get())
         return s
 
@@ -449,19 +574,72 @@ class App(tk.Tk):
     def set_status(self, text: str):
         self.status.config(text=text)
 
+    def _clear_smart_preview_cache(self):
+        """Drop cached and queued previews from the previous settings/video generation."""
+        self._smart_cache.clear()
+        self._smart_cache_bytes = 0
+        with self._smart_lock:
+            self._smart_pending = None
+
+    def _cache_smart_preview(self, key, image):
+        """Insert a preview into a byte-bounded LRU cache on the Tk thread."""
+        if not isinstance(self._smart_cache, OrderedDict):
+            self._smart_cache = OrderedDict(self._smart_cache)
+            self._smart_cache_bytes = sum(
+                int(getattr(value, "nbytes", 0)) for value in self._smart_cache.values()
+            )
+        size = int(getattr(image, "nbytes", 0))
+        if size <= 0 or size > SMART_PREVIEW_CACHE_MAX_BYTES:
+            return
+        previous = self._smart_cache.pop(key, None)
+        if previous is not None:
+            self._smart_cache_bytes -= int(getattr(previous, "nbytes", 0))
+        self._smart_cache[key] = image
+        self._smart_cache_bytes += size
+        while self._smart_cache and self._smart_cache_bytes > SMART_PREVIEW_CACHE_MAX_BYTES:
+            _, evicted = self._smart_cache.popitem(last=False)
+            self._smart_cache_bytes -= int(getattr(evicted, "nbytes", 0))
+
+    def _get_cached_smart_preview(self, key):
+        """Return a cached image and mark it recently used."""
+        image = self._smart_cache.get(key)
+        if image is not None and isinstance(self._smart_cache, OrderedDict):
+            self._smart_cache.move_to_end(key)
+        return image
+
     def _invalidate(self):
         self._processor = self._fast_processor = None
         self._version += 1
+        self._clear_smart_preview_cache()
         self.schedule_refresh()
         self._update_summary()
 
     def _update_ai_status(self):
         if model_available():
-            self.ai_lbl.config(text="AI fill: installed", style="TLabel")
+            providers = available_execution_providers()
+            active = active_execution_provider()
+            labels = {"CUDAExecutionProvider": "CUDA", "DmlExecutionProvider": "DirectML",
+                      "CPUExecutionProvider": "CPU"}
+            if active:
+                detail = f" · session provider: {labels.get(active, active)}"
+            else:
+                gpu = next((p for p in providers if p in ("CUDAExecutionProvider", "DmlExecutionProvider")), None)
+                if gpu:
+                    detail = f" · {labels[gpu]} available · session not initialized"
+                elif "CPUExecutionProvider" in providers:
+                    detail = " · CPU available · session not initialized"
+                else:
+                    detail = " · no ONNX Runtime provider detected"
+            text = "AI fill: installed" + detail
+            style = "TLabel"
             self.ai_btn.pack_forget()
         else:
-            self.ai_lbl.config(text="AI fill not installed (simpler fill used)", style="Hint.TLabel")
+            text = "AI fill not installed (simpler fill used)"
+            style = "Hint.TLabel"
             self.ai_btn.pack(side="right")
+        if text != self._last_ai_status_text:
+            self.ai_lbl.config(text=text, style=style)
+            self._last_ai_status_text = text
 
     def download_ai_model(self):
         def progress(done, total):
@@ -481,8 +659,8 @@ class App(tk.Tk):
     def _watermark_changed(self):
         if getattr(self, "_loading", False):
             return
-        if self.info is not None and not self.show_result.get():
-            self.show_result.set(True)
+        if self.info is not None and self.preview_mode.get() != "RESULT":
+            self._set_preview_mode("RESULT")
         self._invalidate()
 
     def processor(self) -> Processor:
@@ -492,7 +670,8 @@ class App(tk.Tk):
 
     def make_processor(self, method: str | None = None) -> Processor:
         return Processor(self.info, list(self.regions), method or self._method_key(),
-                         int(self.expand_var.get()), self._watermark_settings())
+                         int(self.expand_var.get()), self._watermark_settings(),
+                         shrink=int(self.shrink_var.get()), feather=int(self.feather_var.get()))
 
     def fast_processor(self) -> Processor:
         if self._fast_processor is None and self.info is not None:
@@ -500,8 +679,14 @@ class App(tk.Tk):
         return self._fast_processor
 
     def _request_smart_preview(self, key, processor: Processor, frame, t: float):
-        """Build the best-quality preview in the background; newer requests replace older ones."""
+        """Build the best-quality preview; coalesce duplicate keys and keep only the newest pending frame."""
         with self._smart_lock:
+            if self._closing:
+                return
+            if key == self._smart_active_key:
+                return
+            if self._smart_pending is not None and key == self._smart_pending[0]:
+                return
             self._smart_pending = (key, processor, frame, t)
             if self._smart_running:
                 return
@@ -512,14 +697,36 @@ class App(tk.Tk):
                 with self._smart_lock:
                     req, self._smart_pending = self._smart_pending, None
                     if req is None:
+                        self._smart_active_key = None
                         self._smart_running = False
+                        # Keep the completed Thread handle until a new worker replaces it.
+                        # Shutdown can still inspect the last worker safely.
                         return
-                key, proc, frame, t = req
+                    key, proc, frame, t = req
+                    self._smart_active_key = key
                 try:
-                    self.jobs.put(("preview", key, proc.process(frame, t)))
+                    result = proc.process(frame, t)
+                    if not self._closing:
+                        self.jobs.put(("preview", key, result))
                 except Exception as e:
-                    self.jobs.put(("status", f"Preview error: {e}"))
-        threading.Thread(target=worker, daemon=True).start()
+                    if not self._closing:
+                        self.jobs.put(("preview_error", key, str(e)))
+                finally:
+                    with self._smart_lock:
+                        if self._smart_active_key == key:
+                            self._smart_active_key = None
+        thread = threading.Thread(target=worker, daemon=True)
+        with self._smart_lock:
+            self._smart_thread = thread
+        try:
+            thread.start()
+        except Exception as e:
+            with self._smart_lock:
+                self._smart_running = False
+                self._smart_pending = None
+                self._smart_active_key = None
+                self._smart_thread = None
+            self.jobs.put(("status", f"Could not start preview worker: {e}"))
 
     def _browse_font(self, var):
         path = filedialog.askopenfilename(parent=self, title="Choose a font file", filetypes=FONT_TYPES)
@@ -538,12 +745,14 @@ class App(tk.Tk):
         path = filedialog.asksaveasfilename(
             parent=self, title="Save edited video as", defaultextension=".mp4",
             initialdir=os.path.dirname(cur) or None, initialfile=os.path.basename(cur),
-            filetypes=[("MP4 video", "*.mp4"), ("QuickTime", "*.mov"), ("Matroska", "*.mkv")])
+            filetypes=[("MP4 video", "*.mp4"), ("M4V video", "*.m4v"), ("QuickTime", "*.mov"), ("Matroska", "*.mkv")])
         if path:
             self.out_var.set(path)
 
     # ------------------------------------------------------------------ background jobs
     def run_bg(self, label: str, fn, on_done=None, cancellable=False):
+        if self._closing:
+            return
         if self.busy:
             messagebox.showinfo("Please wait", "Another task is still running.", parent=self)
             return
@@ -560,9 +769,32 @@ class App(tk.Tk):
                 self.jobs.put(("cancelled",))
             except Exception as e:  # report to the UI thread
                 self.jobs.put(("error", e, traceback.format_exc()))
-        threading.Thread(target=worker, daemon=True).start()
+        thread = threading.Thread(target=worker, daemon=True)
+        with self._worker_lock:
+            self._worker_threads = {t for t in self._worker_threads if t.is_alive()}
+            self._worker_threads.add(thread)
+        try:
+            thread.start()
+        except Exception as e:
+            with self._worker_lock:
+                self._worker_threads.discard(thread)
+            self.busy = False
+            self.cancel_evt = None
+            self.config(cursor="")
+            self.cancel_btn.config(state="disabled")
+            self.set_status(f"Could not start background task: {e}")
+            messagebox.showerror("Could not start task", str(e), parent=self)
+
+    def _refresh_ai_status(self):
+        if self._closing:
+            return
+        # LaMa is initialized lazily in a worker; poll separately from the fast job queue.
+        self._update_ai_status()
+        self.after(1000, self._refresh_ai_status)
 
     def _poll_jobs(self):
+        if self._closing:
+            return
         try:
             while True:
                 item = self.jobs.get_nowait()
@@ -583,13 +815,22 @@ class App(tk.Tk):
                     continue
                 if kind == "preview":
                     key, img = item[1], item[2]
-                    self._smart_cache[key] = img
-                    while len(self._smart_cache) > 24:
-                        self._smart_cache.pop(next(iter(self._smart_cache)))
-                    if key == self._preview_key():
-                        self.schedule_refresh(0)
-                        if not self.busy:
-                            self.set_status("Showing the best-quality result for this frame.")
+                    # A worker may finish after a video switch or settings change.
+                    # Never let results from an older generation repopulate the cache.
+                    if key[1] == self._version:
+                        self._cache_smart_preview(key, img)
+                        if key == self._preview_key() and self.preview_mode.get() == "RESULT":
+                            self.schedule_refresh(0)
+                            if not self.busy:
+                                self.set_status("Showing the best-quality result for this frame.")
+                    continue
+                if kind == "preview_error":
+                    key, error = item[1], item[2]
+                    # Errors are also generation-bound: an old worker must not
+                    # overwrite the status for a newer frame, mode, or video.
+                    if (key[1] == self._version and key == self._preview_key()
+                            and self.preview_mode.get() == "RESULT"):
+                        self.set_status(f"Preview error: {error}")
                     continue
                 self.busy = False
                 self.config(cursor="")
@@ -607,7 +848,8 @@ class App(tk.Tk):
                     messagebox.showerror("Something went wrong", str(item[1]), parent=self)
         except queue.Empty:
             pass
-        self.after(50, self._poll_jobs)
+        if not self._closing:
+            self.after(50, self._poll_jobs)
 
     def cancel_job(self):
         if self.cancel_evt:
@@ -640,12 +882,20 @@ class App(tk.Tk):
             return
         try:
             info = probe(path)
+            new_reader = FrameReader(info)
         except Exception as e:
             messagebox.showerror("Can't open video", str(e), parent=self)
             return
-        if self.reader:
-            self.reader.close()
-        self.info, self.reader = info, FrameReader(info)
+        old_reader = self.reader
+        try:
+            if old_reader:
+                old_reader.close()
+        except Exception as e:
+            new_reader.close()
+            messagebox.showerror("Can't switch video", str(e), parent=self)
+            return
+        self._invalidate_pending_seek()
+        self.info, self.reader = info, new_reader
         self.regions, self.selected, self.samples = [], None, None
         self.thumb_time = self.best_time = None
         self.thumb_lbl.config(text="Using: best frame (picked automatically)")
@@ -659,11 +909,11 @@ class App(tk.Tk):
         audio = "with audio" if info.has_audio else "no audio"
         self.file_lbl.config(text=f"{os.path.basename(path)}   |   {info.width}x{info.height}, "
                                   f"{info.fps:.3g} fps, {fmt_time(info.duration)}, {audio}")
-        self.show_result.set(False)
+        self._set_preview_mode("MASK OVERLAY")
         self._refresh_tree()
         self._processor = self._fast_processor = None
         self._version += 1
-        self._smart_cache.clear()
+        self._clear_smart_preview_cache()
         self.seek(0.0)
         key = f"{info.width}x{info.height}"
         if self.settings.saved_regions.get(key):
@@ -672,17 +922,38 @@ class App(tk.Tk):
         else:
             self.set_status("Loaded. Drag a box around the logo, or click 'Auto-detect logos'.")
 
+    def _invalidate_pending_seek(self):
+        """Invalidate debounced slider callbacks before changing reader or seek position."""
+        self._seek_generation += 1
+        if self._seek_job is not None:
+            try:
+                self.after_cancel(self._seek_job)
+            except tk.TclError:
+                pass
+            self._seek_job = None
+
     def _on_slider(self, _value):
         if not self.info:
             return
         t = float(self.pos.get())
         self.time_lbl.config(text=f"{fmt_time(t)} / {fmt_time(self.info.duration)}")
-        if self._seek_job:
-            self.after_cancel(self._seek_job)
-        self._seek_job = self.after(40, lambda: self.seek(t, move_slider=False))
+        self._invalidate_pending_seek()
+        generation = self._seek_generation
+        self._seek_job = self.after(40, lambda: self._run_scheduled_seek(t, generation))
 
-    def seek(self, t: float, move_slider=True):
-        if not self.info:
+    def _run_scheduled_seek(self, t: float, generation: int):
+        # after_cancel cannot retract a callback that Tk has already begun dispatching.
+        if generation != self._seek_generation:
+            return
+        self._seek_job = None
+        self.seek(t, move_slider=False, _scheduled_generation=generation)
+
+    def seek(self, t: float, move_slider=True, _scheduled_generation=None):
+        if not self.info or self.reader is None:
+            return
+        if _scheduled_generation is None:
+            self._invalidate_pending_seek()
+        elif _scheduled_generation != self._seek_generation:
             return
         self._seek_job = None
         t = max(0.0, min(self.info.duration, t))
@@ -710,9 +981,28 @@ class App(tk.Tk):
         self.delete_selected()
 
     def schedule_refresh(self, delay=60):
-        if self._refresh_job:
-            self.after_cancel(self._refresh_job)
-        self._refresh_job = self.after(delay, self.refresh_preview)
+        self._refresh_generation += 1
+        generation = self._refresh_generation
+        if self._refresh_job is not None:
+            try:
+                self.after_cancel(self._refresh_job)
+            except tk.TclError:
+                # The callback may already be in Tk's dispatch queue; generation
+                # validation below makes that stale callback harmless.
+                pass
+        self._refresh_job = self.after(delay, lambda: self._run_scheduled_refresh(generation))
+
+    def _run_scheduled_refresh(self, generation: int):
+        if generation != self._refresh_generation:
+            return
+        self._refresh_job = None
+        self.refresh_preview()
+
+    def _set_preview_mode(self, mode: str):
+        self.preview_mode.set(mode)
+        self.show_result.set(mode == "RESULT")
+        self.show_boxes.set(mode == "MASK OVERLAY")
+        self.schedule_refresh(0)
 
     def refresh_preview(self):
         self._refresh_job = None
@@ -725,15 +1015,17 @@ class App(tk.Tk):
                           justify="center")
             return
         img = self.frame.copy()
-        showing_result = self.show_result.get()
-        label = "RESULT" if showing_result else "ORIGINAL"
+        mode = self.preview_mode.get()
+        showing_result = mode == "RESULT"
+        label = mode
         if showing_result:
             try:
                 proc = self.processor()
                 if proc.smart:
                     key = self._preview_key()
-                    if key in self._smart_cache:
-                        img = self._smart_cache[key].copy()
+                    cached = self._get_cached_smart_preview(key)
+                    if cached is not None:
+                        img = cached.copy()
                         label = "RESULT (best)"
                     else:
                         img = self.fast_processor().process(img, self.t)
@@ -743,7 +1035,7 @@ class App(tk.Tk):
                     img = proc.process(img, self.t)
             except Exception as e:  # keep the preview alive on bad settings
                 self.set_status(f"Preview error: {e}")
-        elif self.show_boxes.get():
+        elif mode == "MASK OVERLAY":
             self._tint_regions(img)
         h, w = img.shape[:2]
         scale = min(cw / w, ch / h)
@@ -754,7 +1046,7 @@ class App(tk.Tk):
         self._photo = ImageTk.PhotoImage(pil)
         c.create_image(ox, oy, image=self._photo, anchor="nw")
         self._view = (scale, ox, oy)
-        if self.show_boxes.get() and not showing_result:
+        if mode == "MASK OVERLAY":
             for i, r in enumerate(self.regions):
                 color = SELECT_COLOR if i == self.selected else REMOVE_COLOR
                 x0, y0 = ox + r.x * scale, oy + r.y * scale
@@ -770,12 +1062,29 @@ class App(tk.Tk):
 
     def _tint_regions(self, img):
         h, w = img.shape[:2]
-        for r in self.regions:
-            rr = r.clamp(w, h)
-            roi = img[rr.y:rr.y + rr.h, rr.x:rr.x + rr.w]
-            m = np.full(roi.shape[:2], 255, np.uint8) if rr.mask is None else rr.mask
-            sel = m > 0
-            roi[sel] = (roi[sel] * 0.5 + np.array([60, 60, 255]) * 0.5).astype(np.uint8)
+        expand = int(self.expand_var.get())
+        shrink = int(self.shrink_var.get())
+        feather = int(self.feather_var.get())
+        # Match the ROI context used by the selected processing path because the
+        # dynamic drift detector uses inpainting over this ROI to estimate the logo.
+        if self._method_key() == "smart":
+            prepared = [
+                prepare_region(r, w, h, expand, max(48, max(r.w, r.h)) + feather, shrink)
+                for r in self.regions
+            ]
+        else:
+            pad = expand + feather + TRACK_RADIUS + 8
+            prepared = [prepare_region(r, w, h, expand, pad, shrink) for r in self.regions]
+        # Compute every mask against the untouched source frame, then tint the union.
+        # This keeps overlaps consistent with Fast removal and shows dynamic logo
+        # extensions detected for the current frame.
+        hard = build_frame_mask(img.copy(), prepared, self.t)
+        if not hard.any():
+            return
+        alpha = feather_alpha(hard, feather)[..., None] * 0.5
+        tint = np.array([60, 60, 255], dtype=np.float32)
+        img[:] = np.clip(img.astype(np.float32) * (1.0 - alpha) + tint * alpha,
+                         0, 255).astype(np.uint8)
 
     # ------------------------------------------------------------------ drawing regions
     def _to_frame(self, cx, cy):
@@ -821,12 +1130,38 @@ class App(tk.Tk):
         self.add_region(LogoRegion(int(left), int(top), int(right - left), int(bottom - top)))
 
     # ------------------------------------------------------------------ region management
+    def import_mask(self):
+        """Import a full-frame black/white PNG as one independent timed removal mask."""
+        if not self.info:
+            messagebox.showinfo("No video", "Open a video before importing a mask.", parent=self)
+            return
+        path = filedialog.askopenfilename(
+            parent=self, title="Import black/white removal mask",
+            filetypes=[("PNG mask", "*.png"), ("All files", "*.*")])
+        if not path:
+            return
+        try:
+            from vwstudio.mask_io import load_png_mask
+            region = load_png_mask(path, self.info.width, self.info.height)
+        except (OSError, ValueError) as e:
+            messagebox.showerror("Could not import mask", str(e), parent=self)
+            return
+        self.regions.append(region)
+        self.selected = len(self.regions) - 1
+        self._refresh_tree()
+        self._invalidate()
+        self._set_preview_mode("MASK OVERLAY")
+        self.set_status(
+            f"Imported mask '{os.path.basename(path)}'. White pixels will be removed; "
+            "black pixels will be preserved. Set its time range below.")
+
     def add_region(self, region: LogoRegion):
         self.regions.append(region)
         idx = len(self.regions) - 1
         self.selected = idx
         self._refresh_tree()
         self._invalidate()
+        self._set_preview_mode("MASK OVERLAY")
         if not self.auto_shape_var.get():
             self.set_status("Box added - the whole box will be filled in.")
             return
@@ -842,7 +1177,7 @@ class App(tk.Tk):
             if refined.mask is None:
                 self.set_status("Box added. No distinct logo shape found inside, so the whole box will be filled.")
             else:
-                self.set_status("Box added. The logo's shape is highlighted in red - tick 'Show result' to check it.")
+                self.set_status("Box added. The logo's shape is highlighted in red; choose RESULT to check the removal.")
         self.run_bg("Finding the logo's shape", work, done)
 
     def auto_detect(self):
@@ -863,10 +1198,10 @@ class App(tk.Tk):
             self.regions.extend(new)
             self.selected = len(self.regions) - 1
             self._refresh_tree()
-            self.show_result.set(False)
             self._invalidate()
+            self._set_preview_mode("MASK OVERLAY")
             self.set_status(f"Found {len(new)} logo area(s), highlighted in red. "
-                            "Tick 'Show result' to see them removed.")
+                            "Choose RESULT to see the removal.")
         self.run_bg("Scanning the video for logos", lambda: detect_logos(self._get_samples()), done)
 
     @staticmethod
@@ -953,6 +1288,7 @@ class App(tk.Tk):
         self.selected = None
         self._refresh_tree()
         self._invalidate()
+        self._set_preview_mode("MASK OVERLAY")
         self.set_status(f"Applied {len(self.regions)} saved logo box(es).")
 
     # ------------------------------------------------------------------ thumbnail
@@ -975,24 +1311,26 @@ class App(tk.Tk):
         self.run_bg("Looking for the best frame", lambda: best_frame_time(info), done)
 
     def _thumbnail_job(self):
-        """Returns a function (for a worker thread) that renders the thumbnail."""
+        """Return a worker function that uses only immutable snapshots and local state."""
         info, settings, thumb_time = self.info, self._thumbnail_settings(), self.thumb_time
+        best_time = self.best_time
         processor = self.make_processor()
 
         def work():
-            t = thumb_time
+            t = thumb_time if thumb_time is not None else best_time
             if t is None:
-                if self.best_time is None:
-                    self.best_time = best_frame_time(info)
-                t = self.best_time
-            return render_thumbnail(info, processor, t, settings)
+                t = best_frame_time(info)
+            return render_thumbnail(info, processor, t, settings), t
         return work
 
     def preview_thumbnail(self):
         if not self.info:
             return
 
-        def done(img):
+        def done(result):
+            img, best_time = result
+            if self.thumb_time is None:
+                self.best_time = best_time
             win = tk.Toplevel(self)
             win.title("Thumbnail preview")
             k = min(1.0, 900 / img.width, 640 / img.height)
@@ -1018,10 +1356,17 @@ class App(tk.Tk):
         job = self._thumbnail_job()
 
         def work():
-            img = job()
+            img, best_time = job()
             img.save(path, quality=92) if path.lower().endswith((".jpg", ".jpeg")) else img.save(path)
-            return path
-        self.run_bg("Saving thumbnail", work, lambda p: self.set_status(f"Thumbnail saved: {p}"))
+            return path, best_time
+
+        def done(result):
+            saved_path, best_time = result
+            if self.thumb_time is None:
+                self.best_time = best_time
+            self.set_status(f"Thumbnail saved: {saved_path}")
+
+        self.run_bg("Saving thumbnail", work, done)
         self.save_all_settings()
 
     # ------------------------------------------------------------------ export
@@ -1029,6 +1374,49 @@ class App(tk.Tk):
         if not hasattr(self, "summary_lbl"):
             return
         lines = []
+        if hasattr(self, "ex_vars"):
+            codec = self.ex_vars["codec"].get()
+            mode = self.ex_vars["rate_control"].get()
+            tier_note = ""
+            if codec == "x265":
+                if self.ex_vars["level"].get() == "auto":
+                    tier_note = " · HEVC Auto level/tier"
+                elif self.ex_vars["hevc_tier"].get() == "main":
+                    tier_note = " · HEVC Main tier only (encoder may cap video bitrate)"
+                else:
+                    tier_note = " · HEVC Auto tier (Main first, High if needed)"
+            try:
+                target = (f"QP {self.ex_vars['qp'].get()}" if mode == "CQP"
+                          else f"{self.ex_vars['bitrate_kbps'].get()} kb/s")
+            except tk.TclError:
+                target = "enter encoding target"
+            target_mode = self.ex_vars["target_size_mode"].get()
+            if target_mode != "off":
+                presets = {"DVD5": 4480.0, "DVD9": 8150.0, "BDR25": 23800.0}
+                try:
+                    size_mb = presets[target_mode] if target_mode in presets else float(
+                        self.ex_vars["target_size_mb"].get())
+                    if self.info:
+                        from vwstudio.media import calculate_target_video_bitrate
+                        budget = calculate_target_video_bitrate(
+                            self.info, size_mb, self.ex_vars["keep_audio"].get(),
+                            output_path=self.out_var.get() or self.info.path)
+                        audio_label = (f"audio {budget.audio_bitrate_kbps} kb/s"
+                                       if budget.audio_bitrate_kbps else "no audio")
+                        target = (f"{size_mb:g} MB · video {budget.video_bitrate_kbps} kb/s · "
+                                  f"{audio_label}")
+                        if budget.audio_bitrate_estimated:
+                            target += " (audio bitrate estimated)"
+                    else:
+                        target = f"{size_mb:g} MB · open a video for bitrate estimate"
+                except (TypeError, ValueError, tk.TclError) as e:
+                    target = f"invalid target size: {e}"
+                lines.append(f"- {codec} · target-size export: {target} · two-pass ABR · "
+                             f"{self.ex_vars['preset'].get()} preset{tier_note}")
+            else:
+                lines.append(f"- Encode with {codec} · {mode} ({target}) · "
+                             f"{self.ex_vars['profile'].get()} profile / {self.ex_vars['level'].get()} level · "
+                             f"{self.ex_vars['preset'].get()} preset{tier_note}")
         if self.regions:
             how = {"smart": "real background + AI fill", "inpaint": "fast fill", "blur": "blur"}[self._method_key()]
             lines.append(f"- Remove {len(self.regions)} logo area(s) ({how})")
@@ -1056,6 +1444,12 @@ class App(tk.Tk):
         if not os.path.splitext(out)[1]:
             out += ".mp4"
             self.out_var.set(out)
+        try:
+            from vwstudio.media import validate_output_container
+            validate_output_container(out)
+        except ValueError as e:
+            messagebox.showerror("Unsupported output format", str(e), parent=self)
+            return
         if os.path.abspath(out).lower() == os.path.abspath(self.info.path).lower():
             messagebox.showerror("Pick another name", "Choose a different file name - the original "
                                  "video is never overwritten.", parent=self)
@@ -1063,13 +1457,32 @@ class App(tk.Tk):
         if os.path.exists(out) and not messagebox.askyesno("Replace file?", f"{os.path.basename(out)} "
                                                            "already exists. Replace it?", parent=self):
             return
+        try:
+            qp = int(self.ex_vars["qp"].get())
+            bitrate_kbps = int(self.ex_vars["bitrate_kbps"].get())
+            target_mode = self.ex_vars["target_size_mode"].get()
+            target_sizes = {"DVD5": 4480.0, "DVD9": 8150.0, "BDR25": 23800.0}
+            if target_mode != "off":
+                from vwstudio.media import calculate_target_video_bitrate
+                target_size_mb = (target_sizes[target_mode] if target_mode in target_sizes
+                                  else float(self.ex_vars["target_size_mb"].get()))
+                bitrate_kbps = calculate_target_video_bitrate(
+                    self.info, target_size_mb, self.ex_vars["keep_audio"].get(),
+                    output_path=out).video_bitrate_kbps
+        except (TypeError, ValueError, tk.TclError) as e:
+            messagebox.showerror("Invalid encoding settings", str(e) or
+                                 "Enter a valid CQP value, ABR bitrate and target size.", parent=self)
+            return
+        if not 0 <= qp <= 51 or bitrate_kbps <= 0:
+            messagebox.showerror("Invalid encoding settings",
+                                 "CQP must be 0–51 and ABR bitrate must be greater than zero.", parent=self)
+            return
         settings = self._collect_settings()
         self.save_all_settings()
         info, processor = self.info, self.make_processor()
         ex = settings.export
         need_thumb = ex.embed_cover or ex.save_thumbnail
         thumb_job = self._thumbnail_job() if need_thumb else None
-        crf = QUALITY.get(ex.quality, 19)
 
         def progress(i, n):
             self.jobs.put(("progress", i, n))
@@ -1077,11 +1490,15 @@ class App(tk.Tk):
         def work():
             cover = None
             if thumb_job:
-                cover = thumb_job()
+                cover, _thumbnail_time = thumb_job()
                 if ex.save_thumbnail:
                     cover.save(os.path.splitext(out)[0] + "_thumbnail.jpg", quality=92)
-            export_video(info, out, processor, crf=crf, preset=ex.preset, keep_audio=ex.keep_audio,
-                         cover=cover if ex.embed_cover else None, progress=progress, cancel=self.cancel_evt)
+            export_video(info, out, processor, preset=ex.preset, keep_audio=ex.keep_audio,
+                         cover=cover if ex.embed_cover else None, progress=progress, cancel=self.cancel_evt,
+                         codec=ex.codec,
+                         rate_control="ABR" if ex.target_size_mode != "off" else ex.rate_control,
+                         qp=qp, bitrate_kbps=bitrate_kbps, profile=ex.profile, level=ex.level,
+                         hevc_tier=ex.hevc_tier, two_pass=ex.target_size_mode != "off")
             return out
 
         def done(path):
@@ -1108,21 +1525,57 @@ class App(tk.Tk):
             subprocess.Popen(["xdg-open", os.path.dirname(self.last_output)])
 
     def on_close(self):
-        if self.busy and self.cancel_evt is not None:
-            if not messagebox.askyesno("Export running", "An export is still running. Stop it and quit?", parent=self):
-                return
-            self.cancel_evt.set()
-        self.save_all_settings()
-        self._close_when_idle(60)
-
-    def _close_when_idle(self, tries: int):
-        # Give a cancelled export a moment to stop ffmpeg and delete its partial file.
-        if self.busy and tries > 0:
-            self.after(100, lambda: self._close_when_idle(tries - 1))
+        if self._closing:
             return
-        if self.reader:
-            self.reader.close()
-        self.destroy()
+        if self.busy:
+            if self.cancel_evt is not None:
+                if not messagebox.askyesno(
+                    "Background task running",
+                    "Stop the current task and quit after it has fully stopped?",
+                    parent=self,
+                ):
+                    return
+                self.cancel_evt.set()
+            elif not messagebox.askyesno(
+                "Background task running",
+                "This task cannot be cancelled. Wait for it to finish, then quit?",
+                parent=self,
+            ):
+                return
+
+        self._closing = True
+        # Drop queued preview work. An in-progress preview is allowed to finish;
+        # the close check waits for its worker to leave the loop.
+        with self._smart_lock:
+            self._smart_pending = None
+        self.save_all_settings()
+        with self._smart_lock:
+            smart_running = self._smart_running
+        if self.busy:
+            self.set_status("Waiting for background task to stop...")
+        elif smart_running:
+            self.set_status("Waiting for preview processing to finish...")
+        self._close_when_idle()
+
+    def _close_when_idle(self):
+        # Never destroy Tk while a worker can still be using its state or readers.
+        with self._worker_lock:
+            self._worker_threads = {t for t in self._worker_threads if t.is_alive()}
+            workers_running = bool(self._worker_threads)
+        if workers_running:
+            self.after(100, self._close_when_idle)
+            return
+        with self._smart_lock:
+            smart_thread = self._smart_thread
+        if smart_thread is not None and smart_thread.is_alive():
+            self.after(100, self._close_when_idle)
+            return
+        reader, self.reader = self.reader, None
+        try:
+            if reader:
+                reader.close()
+        finally:
+            self.destroy()
 
 
 def main():
