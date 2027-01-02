@@ -1,9 +1,22 @@
 # ClearMark-Universal — master roadmap
 
-**Updated:** 2026-12-29 (ProPainter spatial tiling experiment prepared)  
-**Repository:** `m5g/ClearMark-Universal-Work`  
-**Working branch:** `feature/mask-preview-multimask`  
+**Updated:** 2027-01-02 (public repository alignment)  
+**Repository:** `m5g/ClearMark-Universal`  
+**Default branch:** `main`  
 **Purpose:** authoritative product roadmap and stage gates. Detailed implementation evidence remains in the linked design, test, benchmark and progress documents.
+
+## 0. Current approved research direction — 2027-01-02
+
+The owner-approved `docs/VIDEO_INPAINTING_RESEARCH_QUEUE_2026-12-31.md` is authoritative for alternative video-inpainting research. It supersedes older candidate orders and execution instructions retained below as historical evidence.
+
+1. **DiffuEraser — first.** Perform a read-only audit of source code, dependencies, checkpoints, license, Windows compatibility, and bounded-memory ROI feasibility. Do not install dependencies or download weights before the audit and approval.
+2. **MTV-Inpaint — second.** Monitor the official inference implementation and usable checkpoints; do not assume availability or compatibility.
+3. **MultiPaint — third.** Wait for the official functionality required by the project before evaluation.
+4. **VideoPainter — fourth/deferred.** Retain as a lower-priority candidate unless new evidence changes the order.
+
+**Standard visual benchmark:** model-quality comparisons must use the complete standardized 30-second source (750 frames at 25 FPS), the same ROI and the same mask. Short clips are permitted only for technical smoke tests and must not support visual-quality conclusions. Preserve original source geometry and compare outputs under matched conditions.
+
+ProPainter and ProPainterX environments, scripts, checkpoints and historical results are protected research references; their historical priority does not override the current queue. LaMa remains the production image-inpainting baseline until a candidate passes the documented quality, compatibility, resource and license gates.
 
 ## 1. Product direction — do not regress
 
@@ -135,7 +148,7 @@ Future Model Manager: catalog/metadata, installed/invalid status, weight integri
 
 ## 6. Prioritized roadmap
 
-### P0 — ProPainter isolated runtime bring-up (current)
+### Historical P0 — ProPainter isolated runtime bring-up (2026-12-29; superseded)
 
 #### Latest diagnostic and scoped precision experiment — 2026-12-29
 - The instrumented FP32 run with `subvideo_length=1`, `flow_pad=5` processed early Flow Completion chunks but failed at chunk 15 during decoder upsampling with `CUDA_ERROR_OUT_OF_MEMORY` / `cuMemSetAccess`.
@@ -181,13 +194,13 @@ Future Model Manager: catalog/metadata, installed/invalid status, weight integri
 4. Add Model Manager only after source URLs, hashes, license metadata, storage paths and offline behavior are specified.
 5. Keep optional backends isolated; failure of one model must not break LaMa or other installed models.
 
-### P3 — alternative model evaluation and integration
-1. Continue the ProPainter video-backend prototype only within its explicit license restrictions; pass source/import, checkpoint, short-clip and visual-quality gates before considering production integration.
-2. Evaluate **E²FGVI-HQ second** as the next video-native candidate, with independent Windows/Python/CUDA, VRAM, temporal-quality and code/weight-license checks.
-3. Evaluate **MAT later** as the first alternative image-model comparison against LaMa on fixed frames/masks.
-4. Evaluate ZITS or PowerPaint only if a measured image-quality gap remains after MAT.
-5. Implement a separate temporal video contract and fake-backend tests before any video model integration; preserve LaMa's image contract and production path.
-6. Add selector UI only after at least two real backends are implemented, licensed for the intended use and pass the same quality/non-regression gates.
+### P3 — approved alternative model research queue
+1. **DiffuEraser:** first candidate. Complete the read-only source/dependency/checkpoint/license and Windows/VRAM/ROI feasibility audit before any environment setup, dependency installation or weight download.
+2. **MTV-Inpaint:** monitor the official inference code and checkpoint availability; perform a source and compatibility audit when the required artifacts are available.
+3. **MultiPaint:** defer until the official implementation exposes the functionality needed for the agreed workflow.
+4. **VideoPainter:** defer as a lower-priority reference unless new evidence justifies changing the order.
+5. Preserve LaMa and all existing application workflows. Any candidate must use the appropriate image or temporal video backend contract and pass frame mapping, resource, cancellation, visual-quality and non-regression gates.
+6. Do not expose a model selector or describe a research candidate as production-ready until at least two real backends are implemented and tested. Review code, checkpoints and dependency terms independently.
 
 ### P4 — distribution and portability
 1. Stabilize CPU and production GPU paths first.
@@ -208,7 +221,7 @@ Future Model Manager: catalog/metadata, installed/invalid status, weight integri
 - Do not silently download large model weights during processing/export.
 - Do not claim CUDA production support from standalone plugin benchmarks.
 - Do not port rejected outward Feather 8.
-- Do not alter the original checkout `D:\clearmark`, public fork `m5g/ClearMark-Universal`, or its `main` branch unless explicitly instructed.
+- Preserve the original checkout `D:\clearmark` and protected local research assets. The public repository `m5g/ClearMark-Universal` is the primary development and maintenance repository.
 
 ## 8. Source-of-truth documents
 
@@ -225,7 +238,9 @@ Future Model Manager: catalog/metadata, installed/invalid status, weight integri
 - `docs/REAL_VIDEO_VISUAL_REVIEW_RENDER.md` — diagnostic MP4 and comparison-frame renderer.
 - `docs/PROPPAINTER_CUDA_FAILURE_DIAGNOSTICS.md` — synchronized CUDA failure diagnostics and controlled rerun procedure.
 - `docs/archive/MASK_EDGE_FEATHER_EXPERIMENTS.md` — rejected boundary experiment evidence.
-- `docs/PROGRESS_2026-12-28.md` — latest chronological ProPainter runtime/GPU milestone.
+- `docs/VIDEO_INPAINTING_RESEARCH_QUEUE_2026-12-31.md` — authoritative current candidate order and audit gates.
+- `docs/PROGRESS_2027-01-01.md` — latest chronological research hand-off.
+- `docs/PROGRESS_2026-12-28.md` — historical ProPainter runtime/GPU milestone.
 - `docs/PROGRESS_2026-12-27.md` — preceding chronological implementation/test log.
 - `docs/PROJECT_STATE_SNAPSHOT_2026-12-26.md` — earlier consolidated snapshot; retain as historical record.
 
