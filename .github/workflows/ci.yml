@@ -38,3 +38,14 @@ jobs:
 
       - name: Run tests
         run: python -m pytest -v
+
+      - name: Build Python wheel
+        run: |
+          python -m pip install build
+          python -m build --wheel
+
+      - name: Install built wheel and smoke-test console entry point
+        run: |
+          python -m pip install --no-deps dist/clearmark-1.0.0-py3-none-any.whl
+          clearmark --help
+          python -c "from importlib.metadata import version; assert version('clearmark') == '1.0.0'"
