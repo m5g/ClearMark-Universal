@@ -1,37 +1,75 @@
 name: Bug report
-description: Something isn't working as expected
+description: Report a reproducible problem in ClearMark
+title: "[Bug]: "
 labels: [bug]
 body:
-  - type: textarea
-    id: what
+  - type: markdown
     attributes:
-      label: What happened?
-      description: What you did, what you expected, and what happened instead.
+      value: |
+        Check existing issues before submitting. Do not upload copyrighted video, private recordings, model weights, credentials, or other sensitive files.
+  - type: input
+    id: version
+    attributes:
+      label: ClearMark version or commit
+      placeholder: "e.g. 1.0.0 or commit SHA"
     validations:
       required: true
   - type: dropdown
-    id: method
+    id: os
     attributes:
-      label: Removal method
+      label: Operating system
       options:
-        - "Best: real background + AI fill"
-        - Fast fill
-        - Blur
-        - Not related to removal
+        - Windows 11
+        - Windows 10
+        - Linux
+        - macOS
+        - Other
+    validations:
+      required: true
   - type: input
-    id: env
+    id: python
     attributes:
-      label: Environment
-      placeholder: "Windows 11, Python 3.12, ClearMark 1.0.0"
+      label: Python version
+      description: Write N/A if using a packaged build.
+      placeholder: "e.g. 3.12.2"
+  - type: textarea
+    id: workflow
+    attributes:
+      label: Processing workflow
+      description: Include the removal method/backend, mask type, relevant timeline, and export settings. Do not include private media.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behaviour
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behaviour
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      placeholder: "1. ...\n2. ...\n3. ..."
     validations:
       required: true
   - type: textarea
     id: logs
     attributes:
-      label: Error message or console output
+      label: Relevant logs or screenshots
+      description: Remove personal paths, tokens, private URLs, and sensitive information before posting.
       render: text
-  - type: textarea
-    id: media
+  - type: checkboxes
+    id: checks
     attributes:
-      label: Sample frame or clip
-      description: A screenshot or short clip that shows the problem, if you can share one.
+      label: Confirmation
+      options:
+        - label: I searched existing issues for a similar report.
+          required: true
+        - label: I removed private or sensitive information from this report.
+          required: true
