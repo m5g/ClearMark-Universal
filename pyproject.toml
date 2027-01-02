@@ -1,7 +1,7 @@
 [project]
 name = "clearmark"
 version = "1.0.0"
-description = "Remove logos and watermarks from video, add your own branding, and make thumbnails, locally."
+description = "Local-first Windows desktop application for removing persistent channel logos and fixed-position broadcast overlays from video."
 readme = "README.md"
 license = { file = "LICENSE" }
 authors = [{ name = "Vivek Ranjan" }]
@@ -13,13 +13,12 @@ dependencies = [
     "imageio-ffmpeg>=0.4.9",
     "onnxruntime>=1.17",
 ]
-keywords = ["video", "watermark", "logo-removal", "inpainting", "thumbnail", "ffmpeg", "opencv"]
+keywords = ["video", "channel-logo-removal", "broadcast-overlays", "video-inpainting", "windows", "opencv", "ffmpeg"]
 classifiers = [
     "Programming Language :: Python :: 3",
     "License :: OSI Approved :: MIT License",
-    "Operating System :: OS Independent",
+    "Operating System :: Microsoft :: Windows",
     "Topic :: Multimedia :: Video",
-    "Environment :: X11 Applications",
     "Environment :: Win32 (MS Windows)",
 ]
 
@@ -27,9 +26,10 @@ classifiers = [
 dev = ["pytest>=8"]
 
 [project.urls]
-Homepage = "https://github.com/TRAMOX/clearmark"
-Issues = "https://github.com/TRAMOX/clearmark/issues"
-Changelog = "https://github.com/TRAMOX/clearmark/blob/main/CHANGELOG.md"
+Homepage = "https://github.com/m5g/ClearMark-Universal"
+Repository = "https://github.com/m5g/ClearMark-Universal"
+Issues = "https://github.com/m5g/ClearMark-Universal/issues"
+Changelog = "https://github.com/m5g/ClearMark-Universal/blob/main/CHANGELOG.md"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
