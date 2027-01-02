@@ -77,7 +77,7 @@ The architecture may grow to support selectable image and video models, but this
 - Real-model single-frame Processor → Smart Removal → LaMa CPU smoke test: **1 passed in 4.54s**.
 - User-supplied real-video CPU integration test: **1 passed in 492.21s**; 250 frames, 489.71s measured processing time, 0.51 fps, 9,031,045 cumulative changed mask pixels, actual provider `CPUExecutionProvider` (user-reported local Windows run).
 
-## 3. Current real-video fixture and immediate gate
+## 3. Historical 250-frame integration fixture (not the visual-quality benchmark)
 
 User-supplied fixture is stored locally at:
 
@@ -95,7 +95,7 @@ Instructions: `docs/PROCESSOR_REAL_VIDEO_FIXTURE_TEST.md`.
 
 The test streams all frames through `Processor.frames()` / Smart Removal, checks output geometry and exact preservation outside the mask against a second decode of the same compressed source, counts changed pixels inside the mask, and reports elapsed time/throughput. It also forces one explicit LaMa inference through the same Processor-owned lazy backend, because temporal recovery may cover the logo completely in some frames.
 
-**Immediate next action:** render a visual review MP4 and representative original/mask/result frames using `tools/render_real_video_review.py`. Outputs are written under `benchmark/real_video/`. The render is a diagnostic path and does not change production code. Human visual inspection is still required; the integration test alone does not establish perceptual quality.
+**Historical follow-up recorded at the time:** render a visual review MP4 and representative original/mask/result frames using `tools/render_real_video_review.py`. This 250-frame fixture remains useful for regression/integration testing, but it is not the standardized visual-quality benchmark. Current video-model visual comparisons must use the complete 750-frame protocol in section 0 and the authoritative research queue.
 
 The separate deterministic synthetic 16-frame multi-shot test is also present at `tests/test_processor_real_video_lama.py` and should be run/recorded if it has not already been executed locally.
 
@@ -126,16 +126,18 @@ Masks, timeline intervals, preview, source-safety and Smart Removal, export/audi
 
 ### Image backends
 Image models process a frame and mask; they are not native temporal video models.
-- LaMa ONNX — existing baseline.
-- MAT — first alternative comparison candidate.
-- ZITS — later structural-inpainting candidate.
-- PowerPaint/diffusion — optional research candidate, subject to latency, memory, dependency size and consistency evaluation.
+- LaMa ONNX — existing production baseline.
+- No alternative image model is currently approved as the next implementation task. Any future image-model comparison must be proposed separately and must not displace the owner-approved video-inpainting research queue.
 
 ### Video backends
 Video models receive bounded clips/windows, masks, timestamps and temporal context, and return explicit input-frame mapping. Do not force them into the image `inpaint(frame, mask)` contract.
-- **ProPainter — first video-backend prototype.** Its isolated Windows/Python/CUDA runtime is now provisioned and its GPU primitives have passed a smoke test; the model itself has not yet been imported or run. Upstream code declares NTU S-Lab License 1.0 / non-commercial use only. Keep research-only until the intended-use and code/checkpoint license gates are explicitly resolved; do not bundle or redistribute.
-- **E²FGVI-HQ — second video-native candidate**, to be evaluated after the ProPainter compatibility/quality gate or sooner if ProPainter's license/technical constraints block the intended project path.
-- MAT is the later image-model comparison candidate, after the video-native candidates, because the current observed defect is temporal flicker/drift rather than still-frame quality alone.
+- **DiffuEraser — first active research candidate.** Read-only feasibility audit first; no setup or checkpoint downloads before that gate.
+- **MTV-Inpaint — second.** Monitor official inference code and checkpoint availability.
+- **MultiPaint — third.** Wait for the required official functionality.
+- **VideoPainter — fourth/deferred.** Retain as a lower-priority reference.
+- ProPainter and ProPainterX remain protected historical research references, not the current active queue.
+
+See `docs/VIDEO_INPAINTING_RESEARCH_QUEUE_2026-12-31.md` for the fixed order and common evaluation protocol.
 
 Code license and model-weight/checkpoint license must be reviewed independently. No research candidate is production-selectable or approved for bundling yet.
 
@@ -149,6 +151,9 @@ Future Model Manager: catalog/metadata, installed/invalid status, weight integri
 ## 6. Prioritized roadmap
 
 ### Historical P0 — ProPainter isolated runtime bring-up (2026-12-29; superseded)
+
+> The detailed steps and diagnostics in this section are retained as historical research evidence. They are not current next actions; follow the approved DiffuEraser → MTV-Inpaint → MultiPaint → VideoPainter queue above.
+
 
 #### Latest diagnostic and scoped precision experiment — 2026-12-29
 - The instrumented FP32 run with `subvideo_length=1`, `flow_pad=5` processed early Flow Completion chunks but failed at chunk 15 during decoder upsampling with `CUDA_ERROR_OUT_OF_MEMORY` / `cuMemSetAccess`.
@@ -239,7 +244,6 @@ Future Model Manager: catalog/metadata, installed/invalid status, weight integri
 - `docs/PROPPAINTER_CUDA_FAILURE_DIAGNOSTICS.md` — synchronized CUDA failure diagnostics and controlled rerun procedure.
 - `docs/archive/MASK_EDGE_FEATHER_EXPERIMENTS.md` — rejected boundary experiment evidence.
 - `docs/VIDEO_INPAINTING_RESEARCH_QUEUE_2026-12-31.md` — authoritative current candidate order and audit gates.
-- `docs/PROGRESS_2027-01-01.md` — latest chronological research hand-off.
 - `docs/PROGRESS_2026-12-28.md` — historical ProPainter runtime/GPU milestone.
 - `docs/PROGRESS_2026-12-27.md` — preceding chronological implementation/test log.
 - `docs/PROJECT_STATE_SNAPSHOT_2026-12-26.md` — earlier consolidated snapshot; retain as historical record.
