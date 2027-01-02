@@ -1,246 +1,116 @@
 <div align="center">
 
-# ClearMark
+# ClearMark Universal
 
-**Remove logos and watermarks from video, brand it with your own, and make thumbnails, all locally.**
+**A local-first Windows desktop application for removing persistent channel logos and fixed-position broadcast overlays from video.**
 
-[![CI](https://github.com/TRAMOX/clearmark/actions/workflows/ci.yml/badge.svg)](https://github.com/TRAMOX/clearmark/actions/workflows/ci.yml)
+[![CI](https://github.com/m5g/ClearMark-Universal/actions/workflows/ci.yml/badge.svg)](https://github.com/m5g/ClearMark-Universal/actions/workflows/ci.yml)
 ![Python](https://img.shields.io/badge/python-3.10%2B-3776AB?logo=python&logoColor=white)
-![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-informational)
+![Platform](https://img.shields.io/badge/platform-Windows%20x64-informational)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
-![Offline](https://img.shields.io/badge/runs-100%25%20offline-success)
 
-[Features](#features) ·
-[Quick start](#quick-start) ·
-[Usage](#usage) ·
-[CLI](#command-line-interface) ·
-[How it works](#how-it-works) ·
-[Contributing](CONTRIBUTING.md)
+[Features](#current-capabilities) · [Quick start](#quick-start) · [Mask workflow](#mask-workflow) · [Processing](#how-removal-works) · [Roadmap](docs/ROADMAP_MASTER.md) · [Contributing](CONTRIBUTING.md)
 
-<img src="docs/images/app.png" alt="ClearMark desktop app" width="860">
+<img src="docs/images/app.png" alt="ClearMark desktop application" width="860">
 
 </div>
 
 ---
 
-## Overview
+## What ClearMark is
 
-ClearMark is a desktop and command-line tool for preparing videos for publishing. It finds and removes static logos or watermarks, adds your own text or image watermark, and makes platform-ready thumbnails. Everything runs on your machine: no uploads, no accounts, no cloud processing.
+ClearMark is a specialized, offline-capable video logo-removal tool. Its primary use case is removing persistent, often semi-transparent television-channel logos and fixed-position broadcast overlays while preserving the underlying footage.
 
-The removal engine is **video-aware**. Most tools paint each frame from the logo's edges, which leaves the smeared or "mirrored" patches visible in the middle row below. ClearMark instead recovers the real background from moments when the camera uncovers it, and fills whatever is never visible with an AI inpainting model.
+The application combines user-authored masks, temporal background recovery from neighboring frames, and AI inpainting for masked pixels that cannot be recovered from another frame. Video processing runs locally; source footage is not uploaded to a cloud service.
 
-<div align="center">
-<img src="docs/images/before-after.png" alt="Original, conventional fill, and ClearMark result" width="900">
-<br><sub>Top: original · Middle: conventional per-frame fill · Bottom: ClearMark (real background + AI fill)</sub>
-</div>
+**The product is focused on logo and overlay removal.** It is not intended to be a general-purpose video-restoration suite, a watermark/branding creator, or a thumbnail-design application. Some inherited auxiliary features may remain in the codebase, but they are not the product development focus.
 
-## Features
+## Current capabilities
 
-| | |
-|---|---|
-| **Automatic logo detection** | Finds overlays that stay still while the picture changes, including semi-transparent marks, and traces their exact shape. |
-| **Video-aware removal** | Copies the real background from neighbouring frames with motion tracking, seam-free brightness blending, and AI fill for areas that are never uncovered. |
-| **Temporal stability** | Generated background is created once per shot and moved with the camera, so the result doesn't flicker. |
-| **Time ranges** | Each logo area or imported mask can apply to the whole video or only part of it, which handles logos that jump between positions. |
-| **Multiple custom masks** | Import separate full-frame black/white PNG masks (canvas dimensions must exactly match the video). White pixels are removed, black pixels are preserved; each mask has its own time interval. Imported masks are shown immediately in MASK OVERLAY mode. |
-| **Your watermark** | Text (any installed font, colour, outline, opacity) and/or a PNG logo, in 9 positions, stacked automatically when they share a corner. |
-| **Thumbnails** | Picks the best frame automatically (sharpness, exposure, colour), adds a title, and outputs YouTube (1280×720), Shorts/Reels (1080×1920) or square sizes. |
-| **Production export** | Choose x264 (H.264) or x265 (H.265/HEVC), CQP or ABR, profile, level and preset. Target-size mode offers DVD5, DVD9, BDR25 and custom sizes using two-pass ABR; audio and container overhead are budgeted separately. |
-| **Batch CLI** | Process folders of videos with the same settings you saved in the app. |
-| **Presets** | Watermark style, thumbnail style and logo positions are remembered between sessions. |
+- **User-defined PNG masks.** Import full-frame masks; white pixels are removed and black pixels are preserved. The mask remains under the user control.
+- **Multiple masks and time intervals.** Each mask is an independent entry with its own active interval; intervals may overlap.
+- **Mask inspection.** ORIGINAL, MASK OVERLAY and RESULT preview modes, with a scalable preview and full-size inspection.
+- **Mask refinement.** Grow/Shrink and Feather controls, with an effective-mask preview.
+- **Temporal Smart Removal.** Align neighboring frames and recover real background pixels where the scene reveals them; reject unsuitable temporal sources rather than blindly copying them.
+- **LaMa AI fill.** The existing ONNX inpainting path fills remaining masked areas and remains the baseline while alternative models are researched.
+- **Video export.** H.264/x264 and H.265/x265, CQP and ABR rate control, encoder profiles/levels/presets, and two-pass target-size export.
+- **Audio handling.** Preserve compatible source audio or encode AAC-LC when required by the output format.
+
+Feature behavior and preservation requirements are documented in the [master roadmap](docs/ROADMAP_MASTER.md).
 
 ## Quick start
 
-### Windows
+### Requirements
 
-1. Install [Python 3.10+](https://www.python.org/downloads/) and tick **Add python.exe to PATH**.
-2. Clone the repository:
-   ```bash
-   git clone https://github.com/TRAMOX/clearmark.git
+- Windows x64.
+- Python 3.10 or newer.
+- FFmpeg available on PATH, or the bundled imageio-ffmpeg executable used by the application.
+- The optional LaMa ONNX model for AI filling. Model weights are not bundled in the source repository.
+
+### Run from source
+
+1. Install Python and enable **Add Python to PATH**.
+2. Clone this repository:
+
+   ```powershell
+   git clone https://github.com/m5g/ClearMark-Universal.git
+   cd ClearMark-Universal
    ```
-3. Double-click **`run.bat`** in the `clearmark` folder, or drag a video onto it.
 
-The first launch creates a private virtual environment (`.venv`) and installs the dependencies. Later launches start immediately.
+3. Run `run.bat`. On first launch it creates the local virtual environment and installs the Python dependencies.
 
-### macOS / Linux
+To install the optional LaMa model explicitly from the command line:
 
-```bash
-git clone https://github.com/TRAMOX/clearmark.git
-cd clearmark
-python3 -m venv .venv
-.venv/bin/pip install -r requirements.txt
-.venv/bin/python app.py
-```
-
-Tkinter must be available. On Debian/Ubuntu: `sudo apt install python3-tk`.
-
-### AI fill model (optional, recommended)
-
-The **Best** removal method uses the [LaMa](https://github.com/advimman/lama) inpainting model (ONNX build, 208 MB). Install it once from tab 1 of the app (**Download AI model**), or:
-
-```bash
+```powershell
 python cli.py --download-model
 ```
 
-Without the model, ClearMark still recovers the real background from other frames and falls back to a classical fill for the rest.
+The initial dependency/model setup requires internet access. Once dependencies and model weights are present locally, video processing itself does not require cloud processing.
 
-## Usage
+## Mask workflow
 
-The app is organised as a four-step workflow. The preview has three modes: ORIGINAL, MASK OVERLAY and RESULT.
+1. Open a source video.
+2. Import a full-frame PNG mask matching the source dimensions.
+3. White mask pixels mark the area to remove; black pixels mark content to preserve.
+4. Set the active time interval independently for each mask.
+5. Inspect the mask in **MASK OVERLAY** mode and review the processed preview in **RESULT** mode.
+6. Refine the effective mask with Grow/Shrink and Feather where needed.
+7. Export to a new destination. The source video is not modified in place.
 
-| Step | What you do |
-|---|---|
-| **1 · Remove logo** | Click **Auto-detect logos**, drag a box around a logo, or import a full-frame black/white PNG mask. White mask pixels are removed; black pixels are preserved. Each box or mask is an independent entry: select it, then use **From here / Until here / Whole video** to set its own active interval. Multiple masks can have overlapping time ranges. Use **MASK OVERLAY** to inspect the active mask and **RESULT** to preview removal. **Save boxes for next time** reuses them for videos of the same resolution. |
-| **2 · My watermark** | Enter text (for example `@yourchannel`) and/or choose a PNG logo, then set position, size and opacity. |
-| **3 · Thumbnail** | **Find best frame** or **Use current frame**, add a title, choose an output size, then **Preview** or **Save**. |
-| **4 · Export** | Choose x264/H.264 or x265/H.265, CQP or ABR, or select a total target size (DVD5 4480 MB, DVD9 8150 MB, BDR25 23800 MB or custom). Target-size mode calculates video bitrate after reserving audio and container overhead, then uses two-pass ABR. |
+The mask is user-authored. The intended workflow does not depend on automatically discovering an exact logo contour inside a rough rectangle.
 
-Keyboard: <kbd>←</kbd>/<kbd>→</kbd> step one frame, <kbd>Delete</kbd> removes the selected box.
+## How removal works
 
-### Removal methods
+ClearMark uses two complementary reconstruction sources:
 
-| Method | Best for | Speed* |
-|---|---|---|
-| **Best: real background + AI fill** (default) | Anything that has to look natural | ~1 min per 10 s of 720p |
-| **Fast fill** | Quick drafts, small logos on plain backgrounds | ~10 s per 10 s of 720p |
-| **Blur** | Hiding a logo rather than removing it | Fastest |
+1. **Temporal background recovery:** neighboring frames are aligned to the current frame. Pixels hidden by the logo in one frame may be visible in another; suitable background pixels can then be reused.
+2. **AI inpainting:** pixels that remain unavailable from safe temporal sources are passed to the LaMa image-inpainting backend.
 
-<sub>*Measured on a typical laptop CPU. Most of the Best method's time goes to AI generation, which runs once per shot.</sub>
+Temporal source selection is conservative. Scene changes, motion, occlusion, mask overlap and alignment quality matter: a questionable source should be rejected rather than introduce a ghost or duplicate object. LaMa remains the production baseline; alternative image/video models are research candidates and are not represented as production-ready or selectable application backends.
 
-## Command-line interface
+## Research and quality policy
 
-The CLI uses the watermark, thumbnail and export settings last saved in the app as defaults. Any flag overrides them.
+- Preserve the existing mask, timeline, preview, Smart Removal, export, audio, cancellation and output-safety behavior when adding models.
+- Keep LaMa available as the baseline and fallback.
+- Do not silently download model weights during processing.
+- Do not infer visual quality from unit tests or aggregate pixel-change counts.
+- Visual comparisons between video-inpainting models use the same complete 30-second / 750-frame source at 25 FPS, identical ROI and identical mask. Short clips are technical smoke tests only.
+- Review model code, checkpoints and dependency licenses independently before integration or redistribution.
 
-```bash
-# Auto-detect and remove logos, add a text watermark
-python cli.py clip.mp4 --auto --text "@yourchannel"
+The current candidate order and stage gates are maintained in the [video-inpainting research queue](docs/VIDEO_INPAINTING_RESEARCH_QUEUE_2026-12-31.md), the [master roadmap](docs/ROADMAP_MASTER.md), and the [alternative AI implementation plan](docs/ALTERNATIVE_AI_IMPLEMENTATION_PLAN.md).
 
-# H.265/HEVC, constant QP, Main10 profile
-python cli.py clip.mp4 --codec x265 --rate-control CQP --qp 22 --profile main10 --level 5.1
+## Project status
 
-# H.264, average bitrate target of 8 Mb/s
-python cli.py clip.mp4 --codec x264 --rate-control ABR --bitrate-kbps 8000 --profile high --level 4.1
+ClearMark is under active development. The public repository contains the application source, tests and project documentation. Research-only model weights, local video fixtures, private footage and large experimental outputs are not included by default.
 
-# Two-pass export sized for a DVD5 disc (audio is retained)
-python cli.py clip.mp4 --target-size DVD5
-
-# Custom total output size of 1200 decimal MB
-python cli.py clip.mp4 --target-size custom --target-size-mb 1200
-
-# Batch a folder into an output folder, with thumbnails embedded as cover art
-python cli.py "D:\videos\*.mp4" --auto -o D:\out --thumbnail auto --title "Watch this!" --cover
-
-# Explicit region, active only between 2 s and 6 s, using fast fill
-python cli.py clip.mp4 --region 560,1120,90,115@2-6 --method inpaint
-```
-
-<details>
-<summary><b>All options</b></summary>
-
-| Option | Description |
-|---|---|
-| `-o, --output` | Output file (single input) or folder |
-| `--auto` | Detect static logos automatically |
-| `--region X,Y,W,H[@START-END]` | Area to clean in pixels, optionally limited to a time range in seconds. Repeatable. |
-| `--saved` | Reuse logo boxes saved in the app for this resolution |
-| `--box-only` | Fill whole `--region` boxes instead of detecting the exact shape |
-| `--method {smart,inpaint,blur}` | Removal method (`smart` = Best) |
-| `--grow N` | Grow logo areas by N pixels |
-| `--text`, `--font`, `--text-size`, `--text-color`, `--text-opacity`, `--text-pos`, `--no-outline` | Text watermark |
-| `--logo`, `--logo-size`, `--logo-opacity`, `--logo-pos` | Image watermark |
-| `--no-watermark` | Don't add any watermark |
-| `--thumbnail [SECONDS]` | Save `<name>_thumbnail.jpg` (default: best frame) |
-| `--title`, `--thumb-size {youtube,shorts,square,video}` | Thumbnail title and size |
-| `--cover` | Embed the thumbnail as the video's cover art |
-| `--codec {x264,x265}` | H.264 or H.265/HEVC encoder |
-| `--rate-control {CQP,ABR}`, `--qp N`, `--bitrate-kbps N` | Constant QP or average bitrate settings (ignored when target-size mode is enabled) |
-| `--target-size {off,DVD5,DVD9,BDR25,custom}` | Total output-size target; enables two-pass ABR |
-| `--target-size-mb N` | Custom target size in decimal MB (with `--target-size custom`) |
-| `--profile P`, `--level L`, `--preset P`, `--no-audio` | Encoder profile, level, speed/size preset and audio control |
-| `--thumbnail-only` | Make thumbnails without exporting video |
-| `--download-model` | Install the AI fill model |
-
-</details>
-
-## How it works
-
-```mermaid
-flowchart LR
-    A[Input video] --> B[Sample frames]
-    B --> C[Detect static overlay<br/>median edge consistency]
-    C --> D[Exact logo mask<br/>per-pixel opacity estimate]
-    D --> E{For each frame}
-    E --> F[Track scenery around the logo<br/>similarity transform, RANSAC]
-    F --> G[Copy real background<br/>from neighbouring frames]
-    G --> H[Seam-free blending<br/>normalised boundary correction]
-    H --> I{Still uncovered?}
-    I -- yes --> J[LaMa AI fill<br/>once per shot, carried with camera]
-    I -- no --> K
-    J --> K[Your watermark]
-    K --> L[ffmpeg x264 / x265<br/>+ selected rate control<br/>+ original audio and cover]
-```
-
-1. **Detection.** Frames sampled across the video are compared. A logo's edges point the same way in nearly every frame, while scenery edges come and go, so a low-percentile edge-agreement map isolates static overlays. Inside each candidate box, the per-pixel median of how much each frame is brightened or darkened gives the logo's exact shape and opacity.
-2. **Tracking.** For every frame, features around the logo are tracked to the next frame (pyramidal Lucas-Kanade), and a robust similarity transform is fitted. Scene cuts are detected when alignment fails.
-3. **Background recovery.** Up to 40 frames on either side are aligned to the current frame. Pixels hidden by the logo now but visible then are copied in, largest-coverage source first to keep seams to a minimum. Sources are only accepted when the surrounding scenery matches once brightness differences are removed.
-4. **Blending.** Each copied piece gets a smooth brightness correction spread inward from its border, which avoids visible seams from exposure changes or vignetting.
-5. **Generation.** Pixels never uncovered within the window are filled by LaMa. The generated background is stored per shot and warped along with the camera in later frames, and is only regenerated when the scene changes.
-6. **Encoding.** Frames are piped to ffmpeg using libx264 or libx265. Choose CQP (constant quantizer), one-pass ABR, or target-size mode. Target-size mode estimates a video bitrate after reserving the retained audio stream and container overhead, then performs two complete processing/encoding passes using fresh temporal-removal state. The second pass muxes audio and optional cover art. Actual file size can differ slightly from the estimate because audio/container overhead varies. x265 Main10 uses a 10-bit output format. Compatible original audio is stream-copied; unsupported audio/container combinations are converted to AAC. MP4-family outputs use `+faststart`. Two decoders run in parallel, one 40 frames ahead, so memory stays constant regardless of video length.
-
-## Project structure
-
-```
-clearmark/
-├── app.py                    Desktop app (Tkinter)
-├── cli.py                    Command-line interface
-├── run.bat                   Windows launcher (sets up .venv on first run)
-├── requirements.txt
-├── vwstudio/
-│   ├── media.py              Probing, frame reading, ffmpeg encoding
-│   ├── logo_removal.py       Logo detection, shape masks, fast fill / blur
-│   ├── smart_fill.py         Video-aware removal (tracking, background recovery, blending)
-│   ├── ai_fill.py            LaMa ONNX inpainting and model download
-│   ├── watermark.py          Text and image watermark rendering
-│   ├── thumbnail.py          Best-frame scoring and thumbnail design
-│   ├── pipeline.py           Single-frame and streaming processing, export
-│   └── settings.py           Persistent user settings
-└── docs/images/              README assets
-```
-
-## Requirements
-
-| Component | Version | Notes |
-|---|---|---|
-| Python | 3.10+ | Tested on 3.14 |
-| OpenCV | 4.8+ | `opencv-python` |
-| NumPy, Pillow | 1.24+, 10.1+ | |
-| onnxruntime | 1.17+ | For the AI fill (CPU) |
-| ffmpeg | Any recent | Uses the one on `PATH`, else the bundled `imageio-ffmpeg` binary |
-
-## Responsible use
-
-ClearMark is meant for content you own or are licensed to edit, such as removing your own old branding, cleaning footage you have rights to, or replacing placeholder marks.
-
-- Don't use it to remove attribution or copyright notices from other people's work.
-- Removing a visible mark doesn't remove invisible provenance watermarks (for example Google SynthID). Platforms such as YouTube and Instagram require you to disclose realistic AI-generated content. Follow their policies.
-
-## Roadmap
-
-- [ ] GPU acceleration for AI fill (CUDA / DirectML execution providers)
-- [ ] Drag-and-drop files onto the window
-- [ ] Animated watermark (corner rotation) to discourage cropping
-- [ ] Project files (save and restore a whole session)
-- [ ] Packaged Windows installer
+The Windows CI workflow compiles the application, runs a CLI smoke test and executes the automated test suite. Passing CI confirms automated checks; it does not replace full-length visual review of removal quality.
 
 ## Contributing
 
-Contributions are welcome. Please read [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request, and report security issues as described in [SECURITY.md](SECURITY.md).
+Issues and pull requests are welcome. Before opening a pull request, read [CONTRIBUTING.md](CONTRIBUTING.md). Please include a concise description, the reason for the change, relevant tests, and any user-visible limitations.
+
+For security-related reports, follow [SECURITY.md](SECURITY.md).
 
 ## License
 
-Released under the [MIT License](LICENSE).
-
-## Acknowledgements
-
-- [LaMa: Resolution-robust Large Mask Inpainting with Fourier Convolutions](https://github.com/advimman/lama) (Apache-2.0), using the ONNX export from [Carve/LaMa-ONNX](https://huggingface.co/Carve/LaMa-ONNX)
-- [OpenCV](https://opencv.org/), [FFmpeg](https://ffmpeg.org/), [ONNX Runtime](https://onnxruntime.ai/), [Pillow](https://python-pillow.org/)
+ClearMark is released under the [MIT License](LICENSE).
