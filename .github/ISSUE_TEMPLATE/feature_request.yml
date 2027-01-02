@@ -1,19 +1,40 @@
 name: Feature request
-description: Suggest an improvement
+description: Propose an improvement to ClearMark
+title: "[Feature]: "
 labels: [enhancement]
 body:
+  - type: markdown
+    attributes:
+      value: |
+        Check existing issues first. Focus on the user problem and the outcome you need.
   - type: textarea
     id: problem
     attributes:
       label: Problem to solve
-      description: What are you trying to do, and what makes it hard today?
+      description: What are you trying to do, and what limitation are you encountering?
     validations:
       required: true
   - type: textarea
-    id: proposal
+    id: solution
     attributes:
       label: Proposed solution
+      description: Describe the behaviour or workflow you would like to see.
+    validations:
+      required: true
   - type: textarea
     id: alternatives
     attributes:
       label: Alternatives considered
+      description: What workarounds or alternatives have you tried?
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context
+      description: Include mock-ups or examples only when you have the right to share them. Do not upload private or copyrighted media.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Confirmation
+      options:
+        - label: I searched existing issues for a similar request.
+          required: true
